@@ -15,7 +15,8 @@ Sector: parte en Manuel Montt y avanza hacia Pedro de Valdivia y más allá, y h
 desde Manuel Montt hasta pasado Los Leones, y desde Andrés Bello hasta Irarrázaval (Providencia y Ñuñoa).
 La hoja de Google será de Bastián al inicio y después se traspasa al primo.
 La hoja real está conectada (cuenta de Bastián) y el puente actualizado con la etapa C.
-App publicada el 2026-11-14 (ver "Cómo publicar"). Falta la etapa B y probarla en la calle.
+App publicada el 2026-11-14 (ver "Cómo publicar"). Etapa B construida; falta configurar la consola de
+Google, probarla con locales reales y probar todo en la calle.
 
 ## Archivos
 - `index.html`, `estilos.css`, `app.js`: la app. Sin instalaciones ni librerías.
@@ -107,9 +108,18 @@ La app no vende; venden ciertos hábitos. Cada pantalla existe para forzar uno:
 - **No recomendar a los locales** dar descuentos por reseñas ni pedirlas solo a clientes contentos:
   Google lo prohíbe.
 
-## Integración con Google Maps (investigada el 2026-11-14, decisión pendiente)
-Ver `BACKLOG.md`, sección "Por verificar". Resumen: técnicamente posible y dentro del uso gratuito para
-un solo vendedor, pero exige una cuenta de facturación de Google con tarjeta.
+## Integración con Google Maps (etapa B, construida el 2026-11-14)
+- Botón "Traer datos de Google" en la ficha. La app llama al puente (acción `google`) y el puente hace
+  dos consultas a Places API: búsqueda por nombre (el local) y locales cercanos del mismo tipo (el
+  competidor con más reseñas a 400 m).
+- La clave de Google se pega desde el menú de la hoja "Ventas NFC > Clave de Google" y queda en las
+  propiedades del script (`GOOGLE_KEY`). No va en el repo ni en el teléfono.
+- Límite en dos capas: `LIMITE_MES` (900 por tipo de consulta) contado en el puente, y un tope diario
+  en la consola de Google. Al llegar al límite el puente deja de consultar; no se cobra.
+- Lo que trae Google vive solo en la memoria de la app mientras está abierta: sirve para el guion, la
+  comparación y el diagnóstico, y no se guarda en el teléfono ni en la hoja (condiciones de Google).
+  Lo que se guarda es lo que el primo escribe a mano en "Lo que ves hoy en Google Maps".
+- Si Google no encuentra el local a menos de 250 m, la app avisa "posible sin perfil"; él lo confirma.
 
 ## Reglas del proyecto
 - Costo cero. Cualquier servicio que pueda cobrar se avisa antes.

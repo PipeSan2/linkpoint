@@ -16,7 +16,17 @@
   - Puente actualizado en la hoja real por Bastián el 2026-11-14.
   - Falta que el primo revise los textos de `guiones.js` y los pase a sus palabras (en la pestaña Guiones).
   - Los umbrales de situación (nota bajo 4,2; menos de 50 reseñas) son un punto de partida sin validar.
-- **Etapa B:** nota y reseñas en vivo desde Google Maps. Necesita cuenta de facturación con tarjeta.
+- **Etapa B, diseño aprobado por Bastián el 2026-11-14** (nota y reseñas en vivo desde Google Maps):
+  - Botón "Traer datos de Google" en la ficha. La app le pide los datos al puente y el puente consulta
+    a Google: una búsqueda por nombre (el local) y una de locales cercanos del mismo tipo (el competidor).
+  - La clave de Google vive solo en las propiedades del script. Nunca en el repo ni en el teléfono.
+  - Límite en dos capas: contador mensual propio en el puente (900 por tipo de consulta, bajo las 1.000
+    gratis) y tope diario de 100 por tipo en la consola de Google como red de seguridad.
+  - Alerta de presupuesto de 1 dólar (avisa por correo, no corta).
+  - Lo que trae Google se muestra y no se guarda; el "antes" lo copia el primo a mano.
+  - Cuenta de facturación de Bastián por ahora; al traspasar la hoja, el primo crea su propia clave.
+  - Falta: configurar la consola de Google, confirmar ahí las 1.000 gratis y que el tope se puede
+    fijar por tipo de consulta, y probar con locales reales (el cruce por nombre puede fallar).
 - Mostrarle la app al primo y recoger su opinión con uso real.
 - Definir el nombre definitivo (`ventas-nfc` es provisorio).
 

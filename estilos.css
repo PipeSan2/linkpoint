@@ -43,6 +43,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font
 .av{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-family:var(--display);font-weight:700;font-size:17px;
   background:hsl(var(--h) 55% 90%);color:hsl(var(--h) 60% 27%)}
 @media (prefers-color-scheme: dark){.av{background:hsl(var(--h) 35% 22%);color:hsl(var(--h) 65% 80%)}}
+/* Atribución que Google exige junto a sus datos */
+.gm{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.01em}
 .fecha{color:var(--muted);font-size:13px;margin:0;text-transform:capitalize}
 h1{font-family:var(--display);font-size:24px;line-height:1.15;margin:0;text-wrap:balance}
 h2{font-family:var(--display);font-size:17px;margin:0;text-wrap:balance}

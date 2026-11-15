@@ -80,6 +80,7 @@ const Store = {
     this.datos.visitas = une(j.visitas, this.datos.visitas, 'visita').sort((a, b) => (a.fecha + a.id).localeCompare(b.fecha + b.id));
     this.datos.locales = une(j.locales.map(l => Object.assign(l, {lat: l.lat === '' ? null : +l.lat, lon: l.lon === '' ? null : +l.lon, manual: true})), this.datos.locales, 'local');
     if (j.guiones) { this.datos.guiones = j.guiones; cargarGuiones(); } // lo editado en la pestaña "Guiones" manda
+    if (j.google) GINFO = j.google; // si la hoja tiene clave de Google y cuántas consultas quedan este mes
     this.guardar(); indexar();
   },
   async enviarGuiones() { // deja los textos base en la pestaña "Guiones" si está vacía; un puente antiguo lo ignora
@@ -96,6 +97,45 @@ const Store = {
   },
   desconectar() { this.cfg = null; this.datos.pend = []; this.error = false; this.guardarCfg(); this.guardar(); }
 };
+
+/* ---------- Google Maps en vivo ----------
+   Lo que trae Google vive solo en esta variable mientras la app está abierta: no se guarda en el
+   teléfono ni en la hoja (sus condiciones no lo permiten). Lo que queda guardado es lo que se escribe a mano. */
+const GOOGLE = {};   // por id de local: 'cargando' o {local, rival}
+let GINFO = null;    // {activo, quedan}
+const vacio = v => v === '' || v == null;
+function mezcla(l) { // los datos para el guion y la comparación: primero lo escrito a mano, si no, lo de Google
+  const b = S.b, g = GOOGLE[l.id], gl = g && g.local, c = rivalDe(l);
+  return {nfc: b.nfc, perfil: b.perfil,
+    nota: vacio(b.nota) && gl ? gl.nota : b.nota, resenas: vacio(b.resenas) && gl ? gl.resenas : b.resenas,
+    rival: g && g.rival ? {n: g.rival.nombre, resenas: g.rival.resenas} : c ? {n: c.n, resenas: IDX[c.id].resenas} : null};
+}
+function googleHTML(l) {
+  if (!Store.cfg) return '';
+  const g = GOOGLE[l.id], est = r => `<span class="rating">★ ${esc(vacio(r.nota) ? '–' : r.nota)} (${esc(r.resenas)})</span>`;
+  let h = `<div class="card"><div class="row between"><div class="label">En vivo</div><span class="gm">Google Maps</span></div>`;
+  if (g === 'cargando') h += '<p class="sub">Consultando a Google…</p>';
+  else if (g) {
+    h += g.local ? `<div class="row between"><strong>${esc(g.local.nombre)}</strong>${est(g.local)}</div>${g.local.mapa ? `<a href="${esc(g.local.mapa)}" target="_blank" rel="noopener">Verlo en Google Maps</a>` : ''}`
+      : '<p>Google no encontró este local cerca de aquí. Puede que no tenga perfil o que figure con otro nombre: revísalo con "Abrir en Google Maps" y, si no aparece, márcalo arriba.</p>';
+    if (g.rival) h += `<div class="row between"><span class="sub">Competidor del mismo tipo: ${esc(g.rival.nombre)}</span>${est(g.rival)}</div>`;
+    else if (g.local) h += '<p class="sub">Google no mostró un competidor del mismo tipo a pocas cuadras.</p>';
+    if (g.local) h += '<p class="sub">Estos datos no se guardan. Si vendes, copia la nota y las reseñas en los campos de arriba: son el "antes".</p>';
+  }
+  if (g !== 'cargando') h += `<button class="btn block ${g ? '' : 'primary'}" data-google="1">${g ? 'Consultar de nuevo' : 'Traer datos de Google'}</button>`;
+  if (GINFO && GINFO.quedan != null) h += `<p class="sub">Quedan ${GINFO.quedan} consultas este mes.</p>`;
+  return h + '</div>';
+}
+function pedirGoogle() {
+  const id = S.localId, l = LOC[id];
+  GOOGLE[id] = 'cargando'; render();
+  Store.llamar({accion: 'google', nombre: l.n, dir: l.dir || '', lat: l.lat, lon: l.lon})
+    .then(j => { GOOGLE[id] = {local: j.local, rival: j.rival}; GINFO = {activo: true, quedan: j.quedan}; })
+    .catch(e => { delete GOOGLE[id];
+      toast({limite: 'Se acabaron las consultas de este mes. Usa "Abrir en Google Maps".', 'sin-clave': 'Falta pegar la clave de Google en la hoja (menú Ventas NFC).',
+        accion: 'El puente de la hoja está antiguo: hay que actualizarlo.', google: 'Google rechazó la consulta. Usa "Abrir en Google Maps".'}[e.message] || 'Sin conexión. Usa "Abrir en Google Maps".'); })
+    .finally(() => { if (S.localId === id) render(); });
+}
 
 function aviso() { // franja de arriba: dice dónde están guardados los datos
   const e = $('#aviso'), n = Store.datos.pend.length;
@@ -215,7 +255,7 @@ function rivalDe(l) { // solo contra el mismo tipo exacto, y solo con datos que 
   return TODOS.filter(x => x.id !== l.id && x.tipo === l.tipo && IDX[x.id] && IDX[x.id].resenas != null).sort((a, b) => IDX[b.id].resenas - IDX[a.id].resenas)[0] || null;
 }
 function vFicha(l) {
-  const i = IDX[l.id] || {vis: []}, b = S.b, c = rivalDe(l);
+  const i = IDX[l.id] || {vis: []}, b = S.b, m = mezcla(l), c = m.rival;
   const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(l.n + ' ' + (l.dir || '') + ' Santiago'); // el sector cruza Providencia y Ñuñoa
   let h = `<button class="back" data-tab="locales">‹ Volver a la lista</button><h1>${esc(l.n)}</h1><p class="sub">${esc(l.tipoN)} · ${FAM[l.fam]}${l.dir ? ' · ' + esc(l.dir) : ''}</p>
   <div class="row">${i.ult ? chip(EST[i.ult.resultado]) : chip(['Sin visitar','c-idle'])}<a href="${mapa}" target="_blank" rel="noopener">Abrir en Google Maps</a></div>
@@ -223,15 +263,16 @@ function vFicha(l) {
     <div class="row">${inp('nota', 'Nota (estrellas)', 'number', 'step="0.1" min="1" max="5" inputmode="decimal" placeholder="4.3"')}${inp('resenas', 'Cantidad de reseñas', 'number', 'min="0" inputmode="numeric" placeholder="23"')}</div>
     ${sel('perfil', '¿Aparece en Google Maps?', [['', 'No revisé'], ['sí', 'Sí'], ['no', 'No aparece']])}${chk('nfc', 'Ya tiene una tarjeta NFC de reseñas')}
     ${b.nfc ? inp('nfcNota', '¿De quién es la tarjeta y la usan?', 'text', 'placeholder="ej. se la vendió otro grupo, está en un cajón"') : ''}</div>`;
-  const sit = situacion(b, !!c), vals = {local: l.n, resenas: b.resenas, nota: b.nota, rival: c ? c.n : '', resenasRival: c ? IDX[c.id].resenas : ''};
+  h += googleHTML(l);
+  const sit = situacion(m, !!c), vals = {local: l.n, resenas: m.resenas, nota: m.nota, rival: c ? c.n : '', resenasRival: c ? c.resenas : ''};
   h += `<div class="card"><div class="row between"><div class="label">Qué decir aquí</div>${chip([SITS[sit], sit === 'bien' ? 'c-idle' : 'c-brand'])}</div><div class="quote">${guionHTML(l.fam, sit, vals) || '<p>Este local está en "No visitar".</p>'}</div>
-    ${b.resenas !== '' && b.resenas != null && b.perfil !== 'no' ? '<button class="btn block" data-diag="1">Mostrarle el mini diagnóstico</button>' : ''}</div>`;
-  if (b.resenas !== '' && b.resenas != null) {
-    const mio = +b.resenas, max = Math.max(mio, c ? IDX[c.id].resenas : 0, 1);
+    ${!vacio(m.resenas) && b.perfil !== 'no' ? '<button class="btn block" data-diag="1">Mostrarle el mini diagnóstico</button>' : ''}</div>`;
+  if (!vacio(m.resenas)) {
+    const mio = +m.resenas, max = Math.max(mio, c ? c.resenas : 0, 1);
     h += `<div class="card"><div class="label">Comparación (mismo tipo de local)</div>
       <div class="bar"><div><div>${esc(l.n)}</div><div class="track"><div class="fill" style="width:${mio / max * 100}%"></div></div></div><b>${mio}</b></div>
-      ${c ? `<div class="bar"><div><div>${esc(c.n)}</div><div class="track"><div class="fill rival" style="width:${IDX[c.id].resenas / max * 100}%"></div></div></div><b>${IDX[c.id].resenas}</b></div>`
-          : `<p class="sub">Aún no has anotado reseñas de otro local del tipo "${esc(l.tipoN)}". Anota las de un competidor cercano y aparecerá aquí.</p>`}</div>`;
+      ${c ? `<div class="bar"><div><div>${esc(c.n)}</div><div class="track"><div class="fill rival" style="width:${c.resenas / max * 100}%"></div></div></div><b>${c.resenas}</b></div>`
+          : `<p class="sub">Aún no hay datos de otro local del tipo "${esc(l.tipoN)}". Anota las reseñas de un competidor cercano y aparecerá aquí.</p>`}</div>`;
   }
   if (S.paso === 'vendido') h += `<div class="card"><h2>Venta</h2><div class="row">${inp('cantidad', 'Unidades', 'number', 'min="1" inputmode="numeric"')}${inp('precio', 'Precio total ($)', 'number', 'min="0" inputmode="numeric"')}</div>
     ${sel('formato', 'Formato', ['Tarjeta', 'Soporte de mesa', 'Adhesivo', 'Otro'])}${inp('notaTxt', 'Nota', 'text', 'placeholder="ej. la dejé en la caja"')}
@@ -243,7 +284,7 @@ function vFicha(l) {
     ${inp('notaTxt', 'Nota (en sus palabras)', 'text')}
     <div class="label">Antes de irte: encuesta de tres preguntas</div><div class="quote"><p>${txt('encuesta:intro')}</p></div>
     ${sel('enc1', '1. ¿Cómo llegan hoy sus clientes nuevos?', ENC1)}${sel('enc2', '2. ¿Ha pedido reseñas alguna vez?', ENC2)}${inp('enc3', '3. ¿Qué tendría que pasar para que le sirviera?', 'text', 'placeholder="en sus palabras"')}
-    ${b.resenas !== '' && b.resenas != null && b.perfil !== 'no' ? '<button class="btn block" data-diag="1">Mostrarle el mini diagnóstico</button>' : '<p class="sub">Para mostrarle el mini diagnóstico, anota arriba su nota y sus reseñas.</p>'}
+    ${!vacio(m.resenas) && b.perfil !== 'no' ? '<button class="btn block" data-diag="1">Mostrarle el mini diagnóstico</button>' : '<p class="sub">Para mostrarle el mini diagnóstico, anota arriba su nota y sus reseñas.</p>'}
     <button class="btn primary block" data-guardar="no">Guardar</button></div>`;
   else if (S.paso === 'perfil') h += `<div class="card"><h2>Crear su perfil en Google</h2><p class="sub">Siempre con la cuenta del dueño. Tú no tocas sus contraseñas.</p>
     ${chk('pIniciado', 'Perfil iniciado con el dueño')}${chk('pVerif', 'Verificación de Google solicitada')}
@@ -260,17 +301,17 @@ function vFicha(l) {
 
 /* ---------- pantalla: mini diagnóstico (para mostrarle el teléfono al dueño) ---------- */
 function vDiag(l) {
-  const b = S.b, c = rivalDe(l), sit = situacion(b, !!c), mio = +b.resenas;
+  const b = mezcla(l), c = b.rival, sit = situacion(b, !!c), mio = +b.resenas;
   const pares = TODOS.filter(x => x.id !== l.id && x.tipo === l.tipo && IDX[x.id] && IDX[x.id].resenas != null).map(x => IDX[x.id].resenas);
-  const puesto = pares.filter(n => n > mio).length + 1, max = Math.max(mio, c ? IDX[c.id].resenas : 0, 1);
+  const puesto = pares.filter(n => n > mio).length + 1, max = Math.max(mio, c ? c.resenas : 0, 1);
   const consejo = {pocas: 'diag:pocas', 'pocas-sin-rival': 'diag:pocas', notabaja: 'diag:notabaja', sinperfil: 'diag:sinperfil', bien: 'diag:bien'}[sit] || 'diag:pocas';
   return `<button class="back" data-diag="">‹ Volver a la ficha</button>
   <div class="label">Así se ve hoy en Google Maps</div><h1>${esc(l.n)}</h1>
   <div class="stats"><div class="stat"><b>${b.nota !== '' && b.nota != null ? '★ ' + esc(b.nota) : '–'}</b><span>nota</span></div><div class="stat"><b>${mio}</b><span>reseñas</span></div></div>
   <div class="card"><h2>Frente a otros locales del mismo tipo</h2>
     <div class="bar"><div><div>${esc(l.n)}</div><div class="track"><div class="fill" style="width:${mio / max * 100}%"></div></div></div><b>${mio}</b></div>
-    ${c ? `<div class="bar"><div><div>${esc(c.n)}</div><div class="track"><div class="fill rival" style="width:${IDX[c.id].resenas / max * 100}%"></div></div></div><b>${IDX[c.id].resenas}</b></div>
-      <p class="sub">Lugar ${puesto} de ${pares.length + 1} entre los locales de tipo "${esc(l.tipoN)}" que he revisado en el sector.</p>`
+    ${c ? `<div class="bar"><div><div>${esc(c.n)}</div><div class="track"><div class="fill rival" style="width:${c.resenas / max * 100}%"></div></div></div><b>${c.resenas}</b></div>
+      ${pares.length ? `<p class="sub">Lugar ${puesto} de ${pares.length + 1} entre los locales de tipo "${esc(l.tipoN)}" que he revisado en el sector.</p>` : ''}`
       : `<p class="sub">Todavía no he revisado otro local de tipo "${esc(l.tipoN)}" en el sector para comparar.</p>`}</div>
   <div class="card"><h2>Qué puede hacer</h2><p>${txt(consejo)}</p><p>${txt('diag:general')}</p></div>
   <p class="sub">Datos vistos en Google Maps el ${fechaCorta(hoy())}.</p>`;
@@ -368,6 +409,7 @@ document.addEventListener('click', e => {
   if (d.paso !== undefined) { S.paso = d.paso || null; return render(); }
   if (d.diag !== undefined) { S.diag = !!d.diag; render(); return window.scrollTo(0, 0); }
   if (d.motivo) { S.b.motivo = d.motivo; return render(); }
+  if (d.google) return pedirGoogle();
   if (d.guardar) return guardarVisita(d.guardar);
   if (d.fam) { S.fam = d.fam; S.limite = 40; return render(); }
   if (d.mas) { S.limite += 40; $('#lista').innerHTML = listaHTML(); return; }

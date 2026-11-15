@@ -5,11 +5,14 @@
 // Las pestañas Seguimiento, Rendición, Motivos y Casos se recalculan solas a partir de "Visitas".
 // La clave que pide cada envío vive en las "propiedades del script" (un almacén privado de Google),
 // nunca en este código, para que el archivo pueda estar en el repositorio sin exponer nada.
+// Lo mismo la clave de Google Maps: se pega desde el menú "Ventas NFC > Clave de Google".
 
 const COLS = ['id','fecha','local','familia','tipo','direccion','resultado','motivo','volverFecha','volverHora','quien','notaGoogle','resenas','perfil','nfc','cantidad','precio','formato','nota','localId','encuesta1','encuesta2','encuesta3','nfcNota'];
 const COLS_LOCAL = ['id','n','fam','tipo','tipoN','dir','lat','lon'];
 const COLS_GUION = ['clave','para qué sirve','texto'];
 const DIAS_CONTROL = 21;
+// Google regala 1.000 consultas al mes de cada tipo. Este puente se detiene antes, para que nunca se cobre.
+const LIMITE_MES = 900;
 
 /* ---------- menú dentro de la hoja ---------- */
 function onOpen() {
@@ -17,7 +20,94 @@ function onOpen() {
     .addItem('Preparar hoja', 'prepararHoja')
     .addItem('Recalcular pestañas', 'recalcular')
     .addItem('Ver clave', 'verClave')
+    .addSeparator()
+    .addItem('Clave de Google', 'claveGoogle')
+    .addItem('Probar Google', 'probarGoogle')
+    .addItem('Consultas de Google usadas', 'verConsultas')
     .addToUi();
+}
+
+/* ---------- Google Maps: clave y contador ---------- */
+function claveGoogle() { // la clave se pega aquí y queda en las propiedades del script, no en el código
+  const ui = SpreadsheetApp.getUi(), p = PropertiesService.getScriptProperties();
+  const r = ui.prompt('Clave de Google', (p.getProperty('GOOGLE_KEY') ? 'Ya hay una clave guardada. Pega otra para reemplazarla' : 'Pega la clave de API de Google Cloud') + ', o deja vacío para cancelar.', ui.ButtonSet.OK_CANCEL);
+  const k = r.getResponseText().trim();
+  if (r.getSelectedButton() !== ui.Button.OK || !k) return;
+  p.setProperty('GOOGLE_KEY', k);
+  ui.alert('Clave guardada. Ahora usa "Probar Google".');
+}
+
+function probarGoogle() { // gasta 2 consultas reales: sirve de control de que la clave funciona
+  const r = google_({nombre: 'Café', dir: 'Manuel Montt, Providencia', lat: null, lon: null});
+  const ui = SpreadsheetApp.getUi();
+  if (!r.ok) return ui.alert('No funcionó: ' + r.error + (r.detalle ? '\n\n' + r.detalle : ''));
+  ui.alert('Funciona.\n\nLocal: ' + (r.local ? r.local.nombre + ' · nota ' + r.local.nota + ' · ' + r.local.resenas + ' reseñas' : 'no encontrado') +
+    '\nCompetidor: ' + (r.rival ? r.rival.nombre + ' · ' + r.rival.resenas + ' reseñas' : 'ninguno') + '\n\nQuedan ' + r.quedan + ' consultas este mes.');
+}
+
+function verConsultas() {
+  const c = usadas_();
+  SpreadsheetApp.getUi().alert('Consultas a Google este mes (límite propio: ' + LIMITE_MES + ' de cada tipo)\n\nBúsqueda por nombre: ' + (c.texto || 0) + '\nLocales cercanos: ' + (c.cerca || 0));
+}
+
+function mes_() { // Google cuenta el mes según la hora de California
+  return 'G_' + Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM');
+}
+function usadas_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty(mes_()) || '{}'); }
+function quedan_() { const c = usadas_(); return Math.max(0, LIMITE_MES - Math.max(c.texto || 0, c.cerca || 0)); }
+
+function cupo_(tipo) { // anota la consulta ANTES de hacerla; si ya se llegó al límite, responde que no
+  const candado = LockService.getScriptLock();
+  candado.waitLock(10000);
+  try {
+    const c = usadas_();
+    if ((c[tipo] || 0) >= LIMITE_MES) return false;
+    c[tipo] = (c[tipo] || 0) + 1;
+    PropertiesService.getScriptProperties().setProperty(mes_(), JSON.stringify(c));
+    return true;
+  } finally { candado.releaseLock(); }
+}
+
+function places_(metodo, campos, cuerpo, key) {
+  const r = UrlFetchApp.fetch('https://places.googleapis.com/v1/places:' + metodo, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: {'X-Goog-Api-Key': key, 'X-Goog-FieldMask': campos}, payload: JSON.stringify(cuerpo)});
+  if (r.getResponseCode() !== 200) throw new Error(r.getResponseCode() + ' ' + r.getContentText().slice(0, 300));
+  return JSON.parse(r.getContentText()).places || [];
+}
+
+function resumen_(p) { // solo lo que la app muestra; nada de esto se escribe en la hoja
+  return {id: p.id, nombre: p.displayName ? p.displayName.text : '', nota: p.rating == null ? '' : p.rating, resenas: p.userRatingCount || 0, mapa: p.googleMapsUri || ''};
+}
+
+function metros_(a, b) {
+  const x = (b.longitude - a.longitude) * Math.cos((a.latitude + b.latitude) / 2 * Math.PI / 180), y = b.latitude - a.latitude;
+  return Math.sqrt(x * x + y * y) * 111320;
+}
+
+// Busca el local por nombre y, si lo encuentra, un competidor del mismo tipo a pocas cuadras.
+function google_(d) {
+  const key = PropertiesService.getScriptProperties().getProperty('GOOGLE_KEY');
+  if (!key) return {ok: false, error: 'sin-clave'};
+  const aqui = d.lat != null && d.lat !== '' && d.lon != null && d.lon !== '' ? {latitude: Number(d.lat), longitude: Number(d.lon)} : null;
+  try {
+    if (!cupo_('texto')) return {ok: false, error: 'limite', quedan: 0};
+    const q = {textQuery: [d.nombre, d.dir, 'Santiago, Chile'].filter(String).join(', '), pageSize: 1, languageCode: 'es', regionCode: 'CL'};
+    if (aqui) q.locationBias = {circle: {center: aqui, radius: 300}};
+    const p = places_('searchText', 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.location,places.googleMapsUri', q, key)[0];
+    // Google siempre intenta devolver algo: si lo que encontró está lejos, no es este local.
+    if (!p || (aqui && p.location && metros_(aqui, p.location) > 250)) return {ok: true, local: null, rival: null, quedan: quedan_()};
+
+    let rival = null;
+    if (p.primaryType && p.location && cupo_('cerca')) {
+      const cerca = places_('searchNearby', 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri',
+        {includedPrimaryTypes: [p.primaryType], maxResultCount: 10, rankPreference: 'POPULARITY', languageCode: 'es', regionCode: 'CL',
+         locationRestriction: {circle: {center: p.location, radius: 400}}}, key);
+      const otros = cerca.filter(function (x) { return x.id !== p.id && x.userRatingCount; }).sort(function (a, b) { return b.userRatingCount - a.userRatingCount; });
+      if (otros.length) rival = resumen_(otros[0]);
+    }
+    return {ok: true, local: resumen_(p), rival: rival, quedan: quedan_()};
+  } catch (err) { return {ok: false, error: 'google', detalle: String(err.message || err)}; }
 }
 
 function prepararHoja() {
@@ -48,7 +138,8 @@ function doPost(e) {
   if (!clave || d.clave !== clave) return json_({ok: false, error: 'clave'});
 
   if (d.accion === 'ping') return json_({ok: true});
-  if (d.accion === 'todo') return json_({ok: true, visitas: leer_('Visitas', COLS), locales: leer_('Locales agregados', COLS_LOCAL),
+  if (d.accion === 'google') return json_(google_(d));
+  if (d.accion === 'todo') return json_({ok: true, google: {activo: !!PropertiesService.getScriptProperties().getProperty('GOOGLE_KEY'), quedan: quedan_()}, visitas: leer_('Visitas', COLS), locales: leer_('Locales agregados', COLS_LOCAL),
     guiones: leer_('Guiones', COLS_GUION).map(function (g) { return {clave: g.clave, texto: g.texto}; })});
   if (d.accion === 'guiones') { // la app deja los textos base solo si la pestaña está vacía; después manda lo que se edite aquí
     const g = hoja_('Guiones', COLS_GUION);
