@@ -57,6 +57,8 @@ h2{font-family:var(--display);font-size:17px;margin:0;text-wrap:balance}
 .item{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;
   width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
 .item:hover{border-color:var(--brand)}
+.row>.item.grow{flex:1;width:auto;min-width:0}
+.row.nowrap{flex-wrap:nowrap}
 .item strong{font-weight:600;min-width:0}
 .dist{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;white-space:nowrap}
 .rating{font-variant-numeric:tabular-nums;color:var(--star);font-weight:600;white-space:nowrap}

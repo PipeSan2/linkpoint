@@ -1,5 +1,14 @@
 # Backlog de ventas-nfc
 
+## LinkPoint: grupo de 8, sondeo en terreno (pedido por el primo el 2026-11-30)
+Plan en 5 etapas en `CLAUDE.md` ("Cambio de rumbo"). Estado:
+- [x] Etapa 1, comunas libres (2026-11-30). Probado en el computador con San Joaquín (202 locales).
+  Falta probarlo en el teléfono y con una comuna grande (Santiago, Maipú, Las Condes).
+- [ ] Etapa 2, equipo y campos del sondeo. Antes: hablar con Bastián del límite de Google y de la hoja.
+- [ ] Etapa 3, hojas de ruta por pareja o integrante.
+- [ ] Etapa 4, estadísticas del sondeo.
+- [ ] Etapa 5, análisis de valor y variantes. Falta: lista de variantes, tamaños y precios del grupo.
+
 ## Pendiente acordado
 - **Etapa A, lo que falta:**
   - Hoja real conectada el 2026-11-14 (confirmado por Bastián), en su cuenta. Falta revisar con datos

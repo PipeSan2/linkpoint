@@ -1,4 +1,4 @@
-// Ventas NFC, etapa A: lista real de locales, ficha y registro de visitas.
+// LinkPoint (antes "Ventas NFC"): lista real de locales por comuna, ficha y registro de visitas.
 // Idea central: cada visita se guarda UNA vez como una fila (igual que irá a la hoja de Google);
 // todo lo demás (estado del local, pendientes de hoy, resumen) se calcula a partir de esas filas.
 (function () {
@@ -98,6 +98,88 @@ const Store = {
   desconectar() { this.cfg = null; this.datos.pend = []; this.error = false; this.guardarCfg(); this.guardar(); }
 };
 
+/* ---------- zonas: de qué comuna son los locales que se ven ----------
+   La app ya no está amarrada a Providencia y Ñuñoa. Cada persona elige su comuna (o "cerca de mí") y la
+   app baja sus locales desde OpenStreetMap, que es gratis y sí permite guardarlos. Quedan en este teléfono
+   (IndexedDB, una memoria del navegador con más espacio que la de las visitas) para usarlos sin señal.
+   La lista original (datos/locales.js) se sigue cargando siempre: así ningún local ya visitado pierde su ficha. */
+const ZONA_ORIGINAL = 'Providencia y Ñuñoa (lista original)', CLAVE_ZONA = 'linkpoint-zona';
+const COMUNAS = ['Alhué', 'Buin', 'Calera de Tango', 'Cerrillos', 'Cerro Navia', 'Colina', 'Conchalí', 'Curacaví', 'El Bosque', 'El Monte',
+  'Estación Central', 'Huechuraba', 'Independencia', 'Isla de Maipo', 'La Cisterna', 'La Florida', 'La Granja', 'La Pintana', 'La Reina',
+  'Lampa', 'Las Condes', 'Lo Barnechea', 'Lo Espejo', 'Lo Prado', 'Macul', 'Maipú', 'María Pinto', 'Melipilla', 'Ñuñoa', 'Padre Hurtado',
+  'Paine', 'Pedro Aguirre Cerda', 'Peñaflor', 'Peñalolén', 'Pirque', 'Providencia', 'Pudahuel', 'Puente Alto', 'Quilicura', 'Quinta Normal',
+  'Recoleta', 'Renca', 'San Bernardo', 'San Joaquín', 'San José de Maipo', 'San Miguel', 'San Pedro', 'San Ramón', 'Santiago', 'Talagante',
+  'Tiltil', 'Vitacura'];
+// Servidores públicos de OpenStreetMap: si uno está ocupado o no contesta en 90 segundos, se prueba el siguiente.
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+let ZONAS = {};      // nombre -> {nombre, fecha, locales}
+let ZONA = (() => { try { return localStorage.getItem(CLAVE_ZONA) || ZONA_ORIGINAL; } catch (e) { return ZONA_ORIGINAL; } })();
+const sinTildes = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const IDB = {
+  abrir() { return this.p || (this.p = new Promise((ok, mal) => {
+    const r = indexedDB.open('linkpoint', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('zonas', {keyPath: 'nombre'});
+    r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error);
+  })); },
+  async hacer(modo, fn) { const db = await this.abrir(); return new Promise((ok, mal) => {
+    const t = db.transaction('zonas', modo), r = fn(t.objectStore('zonas'));
+    t.oncomplete = () => ok(r && r.result); t.onerror = () => mal(t.error);
+  }); },
+  todas() { return this.hacer('readonly', s => s.getAll()); },
+  guardar(z) { return this.hacer('readwrite', s => s.put(z)); },
+  borrar(n) { return this.hacer('readwrite', s => s.delete(n)); }
+};
+function elegirZona(nombre) { ZONA = nombre; try { localStorage.setItem(CLAVE_ZONA, nombre); } catch (e) {} S.fam = 'todas'; S.q = ''; S.limite = 40; indexar(); }
+const localesZona = () => ZONA !== ZONA_ORIGINAL && ZONAS[ZONA] ? ZONAS[ZONA].locales : (window.LOCALES_BASE || []);
+async function bajarZona(nombre, donde, antes) {
+  const q = CLASIF.consulta(donde, antes);
+  for (const url of OVERPASS) {
+    const corte = new AbortController(), reloj = setTimeout(() => corte.abort(), 90000);
+    try {
+      const r = await fetch(url, {method: 'POST', body: 'data=' + encodeURIComponent(q), headers: {'Content-Type': 'application/x-www-form-urlencoded'}, signal: corte.signal});
+      if (!r.ok) continue;
+      const j = await r.json();
+      if (j.remark && /error|timed out/i.test(j.remark) && !(j.elements || []).length) continue; // el servidor se rindió a medias
+      return CLASIF.convertir(j.elements || [], nombre);
+    } catch (e) { /* se prueba el siguiente servidor */ } finally { clearTimeout(reloj); }
+  }
+  throw new Error('red');
+}
+async function guardarZona(nombre, locales) {
+  const z = {nombre, fecha: hoy(), locales};
+  ZONAS[nombre] = z;
+  try { await IDB.guardar(z); } catch (e) { toast('No se pudo guardar en el teléfono: se usará solo mientras la app esté abierta.'); }
+  elegirZona(nombre);
+}
+function bajarComuna() {
+  const escrito = (S.b.comuna || '').trim(); if (!escrito) return toast('Escribe la comuna.');
+  // Se busca con el nombre exacto que usa OpenStreetMap ("Ñuñoa", no "nunoa")
+  const nombre = (COMUNAS.find(c => sinTildes(c) === sinTildes(escrito)) || escrito).replace(/["\\]/g, '');
+  S.cargandoZona = true; render();
+  bajarZona(nombre, '(area.a)', `area["ISO3166-1"="CL"]["admin_level"="2"]->.cl;rel["boundary"="administrative"]["admin_level"="8"]["name"="${nombre}"](area.cl);map_to_area->.a;`)
+    .then(async l => {
+      if (!l.length) return toast(`No encontré locales en "${nombre}". Revisa que esté bien escrita la comuna.`);
+      await guardarZona(nombre, l); S.zonas = false; S.b = {}; S.tab = 'locales'; toast(l.length + ' locales de ' + nombre + ' guardados en el teléfono.');
+    })
+    .catch(() => toast('No se pudo bajar la lista. Revisa la señal e inténtalo de nuevo en un rato.'))
+    .finally(() => { S.cargandoZona = false; render(); });
+}
+function bajarCerca() {
+  if (!navigator.geolocation) return toast('Este navegador no entrega ubicación. Elige una comuna.');
+  S.cargandoZona = true; render(); toast('Buscando tu ubicación…');
+  navigator.geolocation.getCurrentPosition(p => {
+    const lat = +p.coords.latitude.toFixed(5), lon = +p.coords.longitude.toFixed(5), nombre = 'Cerca de mí (' + fechaCorta(hoy()) + ')';
+    S.pos = {lat, lon};
+    bajarZona(nombre, `(around:1500,${lat},${lon})`)
+      .then(async l => {
+        if (!l.length) return toast('No encontré locales a 1,5 km de aquí.');
+        await guardarZona(nombre, l); S.zonas = false; S.tab = 'locales'; toast(l.length + ' locales cercanos guardados en el teléfono.');
+      })
+      .catch(() => toast('No se pudo bajar la lista. Revisa la señal e inténtalo de nuevo en un rato.'))
+      .finally(() => { S.cargandoZona = false; render(); });
+  }, () => { S.cargandoZona = false; render(); toast('No se pudo obtener la ubicación. Revisa el permiso o elige una comuna.'); }, {enableHighAccuracy: true, timeout: 10000});
+}
+
 /* ---------- Google Maps en vivo ----------
    Lo que trae Google vive solo en esta variable mientras la app está abierta: no se guarda en el
    teléfono ni en la hoja (sus condiciones no lo permiten). Lo que queda guardado es lo que se escribe a mano. */
@@ -185,8 +267,17 @@ function guionHTML(fam, sit, vals) {
 /* ---------- índice: estado de cada local calculado desde las visitas ---------- */
 let LOC = {}, TODOS = [], IDX = {};
 function indexar() {
-  TODOS = (window.LOCALES_BASE || []).concat(Store.datos.locales);
-  LOC = {}; TODOS.forEach(l => LOC[l.id] = l);
+  // TODOS = lo que se ve en la lista (la zona elegida + los agregados a mano).
+  // LOC = todos los locales conocidos, de cualquier zona, para que cada visita encuentre su ficha.
+  TODOS = localesZona().concat(Store.datos.locales);
+  LOC = {};
+  (window.LOCALES_BASE || []).forEach(l => LOC[l.id] = l);
+  Object.values(ZONAS).forEach(z => z.locales.forEach(l => LOC[l.id] = l));
+  TODOS.forEach(l => LOC[l.id] = l);
+  // Una visita de un local que este teléfono no tiene (otra comuna, otro teléfono): se arma su ficha con lo
+  // que la visita misma guardó, para que no quede huérfana.
+  for (const v of Store.datos.visitas) if (!LOC[v.localId]) LOC[v.localId] = {id: v.localId, n: v.local, fam: Object.keys(FAM).find(k => FAM[k] === v.familia) || 'tiendas',
+    tipo: String(v.tipo || '').toLowerCase(), tipoN: v.tipo || '', dir: v.direccion || '', lat: null, lon: null};
   IDX = {};
   for (const v of Store.datos.visitas) {
     const x = IDX[v.localId] || (IDX[v.localId] = {vis: []});
@@ -246,11 +337,27 @@ function listaHTML() {
 }
 function vLocales() {
   return `<h1>Locales</h1>
+  <div class="card zona"><div class="row between nowrap"><span><span class="label">Zona</span><br><strong>${esc(ZONA)}</strong></span><button class="btn small" data-zonas="1">Cambiar</button></div></div>
   <div class="row"><button class="btn small ${S.pos ? '' : 'primary'}" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button><button class="btn small ghost" data-agregar="1">Agregar uno que falta</button></div>
   <input id="buscar" type="search" placeholder="Buscar por nombre o calle" value="${esc(S.q)}" aria-label="Buscar por nombre o calle">
   <div class="opts"><button class="opt" aria-pressed="${S.fam === 'todas'}" data-fam="todas">Todas</button>${Object.entries(FAM).map(([k, t]) => `<button class="opt" aria-pressed="${S.fam === k}" data-fam="${k}">${t}</button>`).join('')}</div>
   <div id="lista" class="stack">${listaHTML()}</div>
   <p class="sub">Lista de locales: © colaboradores de OpenStreetMap. Puede faltar alguno; agrégalo con el botón de arriba.</p>`;
+}
+
+/* ---------- pantalla: elegir zona ---------- */
+function vZonas() {
+  const z = [[ZONA_ORIGINAL, (window.LOCALES_BASE || []).length, '']].concat(Object.values(ZONAS).sort((a, b) => b.fecha.localeCompare(a.fecha)).map(x => [x.nombre, x.locales.length, x.fecha]));
+  const dis = S.cargandoZona ? 'disabled' : '';
+  return `<button class="back" data-tab="locales">‹ Volver a la lista</button><h1>Zona de trabajo</h1>
+  <p class="sub">Elige la comuna donde vas a salir. La app baja sus locales de OpenStreetMap (gratis) y los guarda en este teléfono: en la calle no necesitas señal para verlos.</p>
+  <div class="card">${inp('comuna', 'Comuna', 'text', 'list="comunas" placeholder="ej. Maipú" autocomplete="off"')}<datalist id="comunas">${COMUNAS.map(c => `<option value="${c}">`).join('')}</datalist>
+    <button class="btn primary block" data-bajar-comuna="1" ${dis}>${S.cargandoZona ? 'Bajando locales…' : 'Bajar locales de esta comuna'}</button>
+    <button class="btn block" data-bajar-cerca="1" ${dis}>Solo lo que está cerca de mí (1,5 km)</button>
+    <p class="sub">${S.cargandoZona ? 'Esto puede tardar uno o dos minutos. No cierres la app.' : 'Una comuna grande puede tardar uno o dos minutos. Mejor hacerlo con wifi, antes de salir.'}</p></div>
+  <div class="label">Guardadas en este teléfono</div>
+  ${z.map(([n, c, f]) => `<div class="row nowrap"><button class="item grow" data-zona="${esc(n)}"><div class="row between"><strong>${esc(n)}</strong>${n === ZONA ? chip(['En uso', 'c-ok']) : ''}</div><div class="sub">${c} locales${f ? ' · bajados el ' + fechaCorta(f) : ''}</div></button>${f ? `<button class="btn small ghost" data-borrar-zona="${esc(n)}" aria-label="Quitar ${esc(n)}">Quitar</button>` : ''}</div>`).join('')}
+  <p class="sub">Quitar una zona solo borra su lista de este teléfono. Las visitas no se pierden.</p>`;
 }
 
 /* ---------- pantalla: agregar local ---------- */
@@ -268,7 +375,9 @@ function rivalDe(l) { // solo contra el mismo tipo exacto, y solo con datos que 
 }
 function vFicha(l) {
   const i = IDX[l.id] || {vis: []}, b = S.b, m = mezcla(l), c = m.rival;
-  const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(l.n + ' ' + (l.dir || '') + ' Santiago'); // el sector cruza Providencia y Ñuñoa
+  // la comuna ayuda a Google a no confundir locales con el mismo nombre; la lista original cruza Providencia y Ñuñoa
+  const lugar = l.zona ? (/^Cerca/.test(l.zona) ? '' : l.zona) : 'Santiago';
+  const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([l.n, l.dir, lugar].filter(Boolean).join(' '));
   let h = `<button class="back" data-tab="locales">‹ Volver a la lista</button><h1>${esc(l.n)}</h1><p class="sub">${esc(l.tipoN)} · ${FAM[l.fam]}${l.dir ? ' · ' + esc(l.dir) : ''}</p>
   <div class="row">${i.ult ? chip(EST[i.ult.resultado]) : chip(['Sin visitar','c-idle'])}<a href="${mapa}" target="_blank" rel="noopener">Abrir en Google Maps</a></div>
   <div class="card"><div class="label">Lo que ves hoy en Google Maps</div>
@@ -365,10 +474,10 @@ function vResumen() {
 const TABS = [['hoy', 'Hoy', '<path d="M4 7h16M4 12h16M4 17h10"/>'], ['locales', 'Locales', '<path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>'], ['guion', 'Guion', '<path d="M5 5h14v10H9l-4 4z"/>'], ['resumen', 'Resumen', '<path d="M5 19V10M12 19V5M19 19v-7"/>']];
 function render() {
   const l = S.localId && LOC[S.localId];
-  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : ({hoy: vHoy, locales: vLocales, guion: vGuion, resumen: vResumen}[S.tab])();
-  $('#tabs').innerHTML = TABS.map(t => `<button data-tab="${t[0]}" ${S.tab === t[0] && !l && !S.agregando ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[1]}</button>`).join('');
+  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : S.zonas ? vZonas() : ({hoy: vHoy, locales: vLocales, guion: vGuion, resumen: vResumen}[S.tab])();
+  $('#tabs').innerHTML = TABS.map(t => `<button data-tab="${t[0]}" ${S.tab === t[0] && !l && !S.agregando && !S.zonas ?'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[1]}</button>`).join('');
 }
-function ir(tab) { S.tab = tab; S.localId = null; S.paso = null; S.agregando = false; S.diag = false; S.borrar = false; render(); window.scrollTo(0, 0); }
+function ir(tab) { S.tab = tab; S.localId = null; S.paso = null; S.agregando = false; S.zonas = false; S.diag = false; S.borrar = false; render(); window.scrollTo(0, 0); }
 function abrir(id) {
   const i = IDX[id] || {};
   S.localId = id; S.paso = null; S.agregando = false; S.diag = false;
@@ -419,6 +528,15 @@ document.addEventListener('click', e => {
   if (d.google) return pedirGoogle();
   if (d.guardar) return guardarVisita(d.guardar);
   if (d.fam) { S.fam = d.fam; S.limite = 40; return render(); }
+  if (d.zonas) { S.zonas = true; S.b = {comuna: ''}; render(); return window.scrollTo(0, 0); }
+  if (d.bajarComuna) return bajarComuna();
+  if (d.bajarCerca) return bajarCerca();
+  if (d.zona) { elegirZona(d.zona); S.zonas = false; render(); window.scrollTo(0, 0); return toast('Zona: ' + d.zona); }
+  if (d.borrarZona) {
+    const n = d.borrarZona; delete ZONAS[n]; IDB.borrar(n).catch(() => {});
+    if (ZONA === n) elegirZona(ZONA_ORIGINAL); else indexar();
+    render(); return toast('Lista quitada de este teléfono.');
+  }
   if (d.mas) { S.limite += 40; $('#lista').innerHTML = listaHTML(); return; }
   if (d.agregar) { S.agregando = true; S.b = {aNombre: S.q, aFam: 'tiendas', aTipo: '', aDir: ''}; render(); return window.scrollTo(0, 0); }
   if (d.guardarLocal) {
@@ -459,6 +577,8 @@ document.addEventListener('change', e => { // al salir de estos campos se redibu
 });
 
 Store.cargar(); cargarGuiones(); indexar(); render(); aviso();
+// Las listas de comunas guardadas en el teléfono se leen aparte porque tardan un poco más.
+if (window.indexedDB) IDB.todas().then(zs => { (zs || []).forEach(z => ZONAS[z.nombre] = z); indexar(); if (!S.localId && !S.agregando) render(); }).catch(() => {});
 // Al abrir: primero sube lo pendiente y después trae lo que haya en la hoja (por si se usó otro teléfono).
 if (Store.cfg) Store.sincronizar().then(() => Store.error ? null : Store.bajar()).then(() => { if (!S.localId && !S.agregando) render(); }).catch(() => {});
 window.addEventListener('online', () => Store.sincronizar());

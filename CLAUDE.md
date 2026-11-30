@@ -1,4 +1,20 @@
-# ventas-nfc (nombre provisorio)
+# LinkPoint (antes "ventas-nfc")
+
+## Cambio de rumbo (2026-11-30)
+El proyecto pasó a llamarse **LinkPoint** y lo usa un **grupo de 8 personas** (en parejas, grupos o solos),
+de comunas variadas, para un sondeo en terreno además de vender. Plan acordado con el primo, por etapas:
+1. **Comunas libres** (hecha el 2026-11-30, ver "Zonas"): ya no está amarrada a Providencia y Ñuñoa.
+2. Equipo y campos del sondeo: quién registra (`vendedor`, distinta de `quien`, que es "por quién
+   preguntar"), comuna, trato del local (1-5), recibimiento del producto (1-5), años del local, hora con
+   poca gente. Columnas nuevas **al final** de `COLS`; requiere volver a pegar el puente.
+3. Hojas de ruta por pareja o integrante, según comuna.
+4. Estadísticas del sondeo (recibimiento y trato por tipo, familia, comuna, antigüedad).
+5. Análisis de valor NFC y variantes/tamaños por local, con reglas (falta la lista de variantes y precios).
+Pendiente de conversar con Bastián antes de la etapa 2: con 8 personas, `LIMITE_MES` (900 en total) se
+reparte entre todos, y la hoja y la facturación de Google son de él.
+"Horas de menos circulación" no viene de Google (su API no entrega horas punta): se anota a mano y/o se
+deduce de las visitas. "Años del local" tampoco viene de ninguna fuente: se pregunta en la visita.
+Lo de abajo describe la versión de un solo usuario y sigue vigente mientras no se cambie.
 
 ## Qué es
 Webapp para el teléfono que usa **una sola persona** (el primo de Bastián, estudiante de Ing. Comercial UAI)
@@ -20,7 +36,10 @@ Google, probarla con locales reales y probar todo en la calle.
 
 ## Archivos
 - `index.html`, `estilos.css`, `app.js`: la app. Sin instalaciones ni librerías.
-- `datos/locales.js`: lista base de locales. Se genera, no se edita a mano.
+- `datos/locales.js`: lista original de locales (Providencia y Ñuñoa). Se genera, no se edita a mano.
+  Se carga siempre, aunque se use otra zona, para que ningún local ya visitado pierda su ficha.
+- `clasificar.js`: reglas que convierten lo de OpenStreetMap en locales con familia. Lo usan la app (al
+  bajar una comuna) y `herramientas/preparar-locales.js`: una regla cambiada aquí cambia en los dos.
 - `datos/osm-crudo.json` y `datos/consulta-osm.txt`: lo que entregó OpenStreetMap y la consulta usada.
 - `herramientas/preparar-locales.js`: convierte lo de OpenStreetMap en la lista base y asigna familias.
 - `COLABORAR.md`: instrucciones para que Claude Code reciba al primo: preparar su computador,
@@ -49,6 +68,21 @@ fórmulas, porque las fórmulas cambian de escritura según el idioma de la hoja
 
 Secretos: la clave del puente vive en las propiedades del script (Google) y en el navegador del teléfono.
 La dirección del puente tampoco va en el código: se pega en Resumen > Hoja de Google.
+
+## Zonas (etapa 1 de LinkPoint, 2026-11-30)
+- En Locales > Zona > Cambiar, cada persona escribe su comuna (o "cerca de mí", 1,5 km) y la app baja sus
+  locales desde OpenStreetMap (Overpass, gratis, sin clave). Se busca la comuna como límite
+  administrativo de nivel 8 dentro de Chile, con el nombre exacto de OSM ("Ñuñoa", "Estación Central");
+  la app corrige tildes y mayúsculas con la lista `COMUNAS` de la Región Metropolitana.
+- Las listas quedan en el teléfono en IndexedDB (base `linkpoint`, almacén `zonas`), no en
+  `ventas-nfc-v1`: una comuna grande pesa más de 1 MB y llenaría el espacio donde viven las visitas.
+  La zona en uso se recuerda en `linkpoint-zona`. Borrar estas dos cosas no borra visitas.
+- Los identificadores son los mismos de siempre (`osm-n…`, `osm-w…`). Si una visita apunta a un local que
+  el teléfono no tiene (otra comuna, otro teléfono), `indexar()` arma su ficha con lo que guardó la visita.
+- Servidores en `OVERPASS` (`app.js`): se prueban en orden, con 90 s de espera cada uno. Una comuna
+  grande tarda de 30 s a 2 min. Desde PowerShell `overpass-api.de` respondió 406; en el navegador anda.
+- El puente no cambió: la búsqueda de Google sigue agregando "Santiago, Chile", pero usa las coordenadas
+  del local, así que funciona en cualquier comuna de Santiago. Fuera de Santiago habría que revisarlo.
 
 ## Cómo conectar la hoja (una vez por cuenta)
 1. Crear una hoja de Google nueva. Extensiones > Apps Script, pegar `apps-script/Codigo.gs`, guardar.
@@ -161,6 +195,7 @@ Hay datos reales del primo en su teléfono y en la hoja. Estas piezas los sostie
 
 ## Cómo probar
 1. En una terminal, dentro de la carpeta del proyecto: `python -m http.server 8123`
+   (en el computador del primo Python no está instalado; Claude Code puede servirla con su vista previa).
 2. Abrir `http://localhost:8123` en el navegador. Para verla como teléfono: F12 y el ícono de celular.
 3. Control: aparece la pantalla "Hoy"; en "Locales" se ven locales reales de Manuel Montt y Providencia.
 Los datos de prueba se borran desde Resumen > "Borrar datos de prueba".
