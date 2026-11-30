@@ -29,11 +29,12 @@ cuando algo no calza. Para eso son las dos primeras secciones.
   toque alguna de las piezas delicadas de la sección 7.
 - **El puente** es un programa chico que vive dentro de la hoja (en Apps Script) y recibe lo que manda
   la app. Su código está en `apps-script/Codigo.gs`, pero lo que corre de verdad es la copia pegada en
-  la hoja. Cambiar ese archivo aquí **no cambia el puente**: hay que pegarlo y publicarlo en la hoja,
-  y eso lo hace quien es dueño de la hoja (por ahora, Bastián).
+  la hoja. Cambiar ese archivo aquí **no cambia el puente**: hay que pegarlo en la hoja y publicar
+  una versión nueva. Claude te guía.
 
-En resumen: los cambios de pantallas, textos, colores y botones los puedes hacer y publicar tú. Los que
-tocan la hoja o el puente se coordinan con Bastián.
+En resumen: los cambios de pantallas, textos, colores y botones se publican con un push. Los que tocan
+el puente necesitan además ese paso en la hoja. Puedes hacer cualquier cambio que te parezca
+conveniente; las reglas de la sección 7 no son permisos, son las piezas que sostienen tus datos.
 
 ---
 
@@ -64,20 +65,22 @@ Sabes que algo quedó instalado cuando, en una terminal nueva, el comando de con
 número de versión en vez de un error.
 
 ### Cómo abrir la terminal
-- **Windows:** tecla Windows, escribe `PowerShell` y ábrelo. También sirve "Terminal".
-- **Mac:** Cmd + Espacio, escribe `Terminal` y ábrela.
+Tecla Windows, escribe `PowerShell` y ábrelo (también sirve "Terminal"). Se abre una ventana con una
+línea parecida a `PS C:\Users\tu-nombre>`: eso indica en qué carpeta estás parado. Ahí escribes.
+
+Después de instalar algo, **cierra la terminal y abre una nueva**. La que estaba abierta no se entera
+de lo recién instalado y te va a decir que no lo encuentra.
 
 ### Git
-- **Windows:** descárgalo de https://git-scm.com e instálalo con las opciones que vienen marcadas.
-- **Mac:** en la terminal escribe `git --version`. Si no lo tienes, el Mac te ofrece instalarlo
-  (son las "herramientas de línea de comandos" de Apple). Acepta.
+- Descárgalo de https://git-scm.com e instálalo dejando las opciones que vienen marcadas. Son
+  muchas pantallas; las opciones por defecto sirven.
 - **Control:** `git --version` responde algo como `git version 2.4x`.
 
 ### Python (solo para probar la app en tu computador)
-- **Windows:** descárgalo de https://www.python.org. En la primera pantalla del instalador marca
+- Descárgalo de https://www.python.org. En la primera pantalla del instalador marca
   **"Add python.exe to PATH"**. Si no lo marcas, la terminal no lo encuentra.
-- **Mac:** suele venir con las herramientas del paso anterior.
-- **Control:** `python --version` en Windows, `python3 --version` en Mac.
+- **Control:** `python --version` responde algo como `Python 3.1x`. Si en vez de eso se abre la
+  Microsoft Store, es que Python no quedó instalado o falta el PATH: reinstálalo marcando esa casilla.
 
 ### Claude Code
 - Se instala desde https://claude.com/claude-code. Hay una versión para la terminal y otra dentro de la
@@ -96,11 +99,11 @@ número de versión en vez de un error.
 
 ## 4. Primera vez: traer el proyecto y presentárselo a Claude
 
-1. En la terminal, elige dónde guardar la carpeta. Por ejemplo, en Documentos:
-   - Windows: `cd $HOME\Documents`
-   - Mac: `cd ~/Documents`
+1. En la terminal, ve a la carpeta donde quieres guardar el proyecto. Por ejemplo, Documentos:
+   `cd $HOME\Documents`
 
-   (`cd` significa "cambiar de carpeta": es como hacer doble clic en una carpeta, pero escribiendo.)
+   (`cd` significa "cambiar de carpeta": es como hacer doble clic en una carpeta, pero escribiendo.
+   La línea de la terminal cambia y ahora termina en `\Documents>`.)
 2. Clona el repositorio:
    `git clone https://github.com/bastipanda/ruta-notas.git`
 
@@ -143,7 +146,7 @@ toca. No tienes que explicarle el proyecto desde cero cada vez.
    carpeta. Si Bastián subió algo y no lo traes, después tus cambios y los suyos chocan.
 2. **Pide el cambio** y aprueba la propuesta.
 3. **Pruébalo en tu computador.** Claude puede levantar el servidor local; si no, en la terminal, dentro
-   de la carpeta: `python -m http.server 8123` (en Mac, `python3`). Después abre
+   de la carpeta: `python -m http.server 8123`. Después abre
    http://localhost:8123 en el navegador. Para verlo como teléfono: F12 y el ícono de celular.
    La terminal queda ocupada mientras el servidor corre; para cerrarlo, Ctrl + C.
 4. **No conectes la hoja real mientras pruebas.** Lo que registres probando quedaría mezclado con tus
@@ -171,12 +174,13 @@ datos reales, y si se cambian mal los datos quedan "huérfanos":
 
 ## 8. Si algo sale mal
 
-- **"rejected" o "failed to push" al publicar:** Bastián subió algo antes que tú. Haz `git pull` y
+- **"rejected" o "failed to push" al publicar:** alguien subió algo antes que tú. Haz `git pull` y
   vuelve a intentar. Si aparece la palabra "conflict", pídele a Claude que lo resuelva y que te explique
   qué decidió.
-- **La primera vez que publiques, Git te pide iniciar sesión en GitHub.** Si te pide una contraseña y la
-  tuya no funciona, es porque GitHub ya no acepta contraseñas por ahí. Pídele a Claude que te ayude a
-  configurar el acceso.
+- **La primera vez que publiques, se abre una ventana para iniciar sesión en GitHub.** Viene con Git
+  para Windows. Elige iniciar sesión con el navegador y autoriza. Queda guardado y no lo vuelve a
+  pedir. Si en cambio la terminal te pide una contraseña y la tuya no funciona, es porque GitHub ya no
+  acepta contraseñas por ahí: pídele a Claude que te ayude a configurar el acceso.
 - **Publicaste y la app quedó rota:** pídele a Claude "deshaz el último cambio con `git revert` y
   publícalo". Ese comando crea un cambio nuevo que devuelve todo a como estaba, sin borrar el historial.
   Tus visitas no se pierden: están en el teléfono y en la hoja.

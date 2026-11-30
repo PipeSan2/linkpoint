@@ -77,11 +77,13 @@ La app no vende; venden ciertos hábitos. Cada pantalla existe para forzar uno:
 | Resumen | Números para el grupo y exportar a Excel |
 
 ## Quién edita y cómo trabajar (léelo antes de cambiar algo)
-Desde el 2026-11-29 edita también el primo, que usa la app en la calle y puede ser principiante.
-Con quien sea que estés trabajando:
+Desde el 2026-11-29 el primo edita con total libertad: decide él qué cambiar, sin pedirle permiso a
+Bastián (decisión de Bastián). Usa Windows. Con quien sea que estés trabajando:
 - Háblale en español de Chile, en simple, y explica cada concepto nuevo la primera vez que aparece.
 - Propón antes de cambiar: qué cambiarías, por qué y qué podría romperse. Espera su OK.
 - Cambios chicos, de a uno. Antes de empezar, `git pull` para traer lo que haya subido el otro.
+- La lista de abajo no es una prohibición: cualquier cosa se puede cambiar si hace falta, pero con un
+  plan que no deje huérfanos los datos que ya existen (por ejemplo, migrarlos).
 - Prueba en local antes de publicar (ver "Cómo probar"). Antes de cada `git push`, resume en simple
   qué cambió y espera su OK: el push publica la app en el teléfono de inmediato.
 - Si un cambio toca algo de la lista de abajo, dilo explícitamente antes de hacerlo.
