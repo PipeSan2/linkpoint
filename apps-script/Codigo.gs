@@ -13,6 +13,11 @@ const COLS_GUION = ['clave','para qué sirve','texto'];
 const DIAS_CONTROL = 21;
 // Google regala 1.000 consultas al mes de cada tipo. Este puente se detiene antes, para que nunca se cobre.
 const LIMITE_MES = 900;
+// Competidor: se busca un par "un escalón arriba", no el gigante de la cuadra. Comparar un café de barrio
+// con una cadena no convence a nadie. Estos valores son un punto de partida; ajústalos con el uso real.
+const CADENAS = /starbucks|juan valdez|dunkin|tim hortons|krispy|mcdonald|burger king|kfc|subway|domin[oó]|papa john|pizza hut|telepizza|little caesar|wendy|doggis|tarragona|castaño|cruz verde|salcobrand|ahumada|oxxo|ok market|spacio 1|pronto|unimarc|lider|jumbo|santa isabel|tottus/i;
+const ESCALON_MIN = 1.3; // el competidor tiene al menos 30 % más reseñas que el local (y 10 más como mínimo)
+const ESCALON_MAX = 5;   // y no más de 5 veces las del local (o 150, si el local tiene muy pocas)
 
 /* ---------- menú dentro de la hoja ---------- */
 function onOpen() {
@@ -85,6 +90,24 @@ function metros_(a, b) {
   return Math.sqrt(x * x + y * y) * 111320;
 }
 
+// De los vecinos del mismo tipo: el competidor "un escalón arriba", la mediana del barrio y si el local va primero.
+function elegirPar_(p, cerca) {
+  const mio = p.userRatingCount || 0;
+  const pares = cerca.filter(function (x) {
+    return x.id !== p.id && x.userRatingCount && !CADENAS.test(x.displayName ? x.displayName.text : '');
+  });
+  const bajo = mio + Math.max(10, mio * (ESCALON_MIN - 1)), alto = Math.max(mio * ESCALON_MAX, 150);
+  const escalon = pares.filter(function (x) { return x.userRatingCount >= bajo && x.userRatingCount <= alto; })
+    .sort(function (a, b) { return a.userRatingCount - b.userRatingCount; });
+  const n = pares.map(function (x) { return x.userRatingCount; }).sort(function (a, b) { return a - b; });
+  const mediana = n.length ? (n.length % 2 ? n[(n.length - 1) / 2] : Math.round((n[n.length / 2 - 1] + n[n.length / 2]) / 2)) : null;
+  return {
+    rival: escalon.length ? resumen_(escalon[0]) : null,
+    barrio: n.length >= 3 ? {mediana: mediana, n: n.length} : null, // con menos de 3 locales no es un "típico"
+    lider: n.length > 0 && n[n.length - 1] <= mio
+  };
+}
+
 // Busca el local por nombre y, si lo encuentra, un competidor del mismo tipo a pocas cuadras.
 function google_(d) {
   const key = PropertiesService.getScriptProperties().getProperty('GOOGLE_KEY');
@@ -96,17 +119,18 @@ function google_(d) {
     if (aqui) q.locationBias = {circle: {center: aqui, radius: 300}};
     const p = places_('searchText', 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.location,places.googleMapsUri', q, key)[0];
     // Google siempre intenta devolver algo: si lo que encontró está lejos, no es este local.
-    if (!p || (aqui && p.location && metros_(aqui, p.location) > 250)) return {ok: true, local: null, rival: null, quedan: quedan_()};
+    if (!p || (aqui && p.location && metros_(aqui, p.location) > 250)) return {ok: true, local: null, rival: null, barrio: null, quedan: quedan_()};
 
-    let rival = null;
+    let par = {rival: null, barrio: null, lider: false};
     if (p.primaryType && p.location && cupo_('cerca')) {
+      // Por cercanía y no por popularidad: así aparecen los vecinos de tamaño parecido. Google cobra por
+      // consulta, no por resultado, así que pedir 20 cuesta lo mismo que pedir 1.
       const cerca = places_('searchNearby', 'places.id,places.displayName,places.rating,places.userRatingCount,places.googleMapsUri',
-        {includedPrimaryTypes: [p.primaryType], maxResultCount: 10, rankPreference: 'POPULARITY', languageCode: 'es', regionCode: 'CL',
+        {includedPrimaryTypes: [p.primaryType], maxResultCount: 20, rankPreference: 'DISTANCE', languageCode: 'es', regionCode: 'CL',
          locationRestriction: {circle: {center: p.location, radius: 400}}}, key);
-      const otros = cerca.filter(function (x) { return x.id !== p.id && x.userRatingCount; }).sort(function (a, b) { return b.userRatingCount - a.userRatingCount; });
-      if (otros.length) rival = resumen_(otros[0]);
+      par = elegirPar_(p, cerca);
     }
-    return {ok: true, local: resumen_(p), rival: rival, quedan: quedan_()};
+    return {ok: true, local: resumen_(p), rival: par.rival, barrio: par.barrio, lider: par.lider, quedan: quedan_()};
   } catch (err) { return {ok: false, error: 'google', detalle: String(err.message || err)}; }
 }
 

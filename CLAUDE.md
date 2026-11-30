@@ -33,8 +33,8 @@ Google, probarla con locales reales y probar todo en la calle.
 
 ## Cómo se arma un guion
 Gancho de la familia + situación del local + cierre. La situación sale de lo anotado en la ficha:
-ya tiene NFC, no aparece en Google, sin datos, nota bajo 4,2, menos de 50 reseñas (con o sin competidor
-del mismo tipo anotado) o ya bien posicionado. El mini diagnóstico usa esos mismos datos.
+ya tiene NFC, no aparece en Google, sin datos, nota bajo 4,2, pocas reseñas (con o sin competidor;
+ver "Integración con Google Maps") o ya bien posicionado. El mini diagnóstico usa esos mismos datos.
 
 ## Cómo está armada la app
 Cada visita se guarda una sola vez como una fila (fecha, local, resultado, motivo, cuándo volver, reseñas,
@@ -137,8 +137,14 @@ Hay datos reales del primo en su teléfono y en la hoja. Estas piezas los sostie
 
 ## Integración con Google Maps (etapa B, construida el 2026-11-14)
 - Botón "Traer datos de Google" en la ficha. La app llama al puente (acción `google`) y el puente hace
-  dos consultas a Places API: búsqueda por nombre (el local) y locales cercanos del mismo tipo (el
-  competidor con más reseñas a 400 m).
+  dos consultas a Places API: búsqueda por nombre (el local) y los 20 locales del mismo tipo más
+  cercanos (400 m). Funciona contra Google real desde el 2026-11-29.
+- **Competidor = un par, no el gigante** (decidido 2026-11-29: comparar un café de especialidad con
+  Starbucks no convence a nadie). Se descartan cadenas (`CADENAS` en `Codigo.gs`) y se elige el vecino
+  "un escalón arriba": el que tiene menos reseñas entre los que superan al local por al menos 30 % y
+  como máximo 5 veces. Además se muestra la mediana del barrio. Si el local supera a todos, no hay
+  competidor y el guion es el de "ya bien posicionado". "Pocas reseñas" también es relativo: menos de
+  50, o menos que la mediana del barrio, o con un vecino parecido arriba. Umbrales sin validar en la calle.
 - La clave de Google se pega desde el menú de la hoja "Ventas NFC > Clave de Google" y queda en las
   propiedades del script (`GOOGLE_KEY`). No va en el repo ni en el teléfono.
 - Límite en dos capas: `LIMITE_MES` (900 por tipo de consulta) contado en el puente, y un tope diario

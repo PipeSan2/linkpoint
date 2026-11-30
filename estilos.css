@@ -90,6 +90,7 @@ input,select,textarea{font:inherit;color:var(--ink);background:var(--bg);border:
 .bar .track{height:10px;border-radius:5px;background:var(--idle-soft);overflow:hidden}
 .bar .fill{height:100%;border-radius:5px;background:var(--brand)}
 .bar .fill.rival{background:var(--star)}
+.bar .fill.barrio{background:var(--muted);opacity:.55}
 .bar b{text-align:right;font-variant-numeric:tabular-nums}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}

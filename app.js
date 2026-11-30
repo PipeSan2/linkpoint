@@ -108,7 +108,15 @@ function mezcla(l) { // los datos para el guion y la comparación: primero lo es
   const b = S.b, g = GOOGLE[l.id], gl = g && g.local, c = rivalDe(l);
   return {nfc: b.nfc, perfil: b.perfil,
     nota: vacio(b.nota) && gl ? gl.nota : b.nota, resenas: vacio(b.resenas) && gl ? gl.resenas : b.resenas,
-    rival: g && g.rival ? {n: g.rival.nombre, resenas: g.rival.resenas} : c ? {n: c.n, resenas: IDX[c.id].resenas} : null};
+    rival: g && g.rival ? {n: g.rival.nombre, resenas: g.rival.resenas} : c ? {n: c.n, resenas: IDX[c.id].resenas} : null,
+    barrio: g && g.barrio || null, lider: !!(g && g.lider), rivalArriba: !!(g && g.rival)};
+}
+const barra = (nombre, n, max, clase) => `<div class="bar"><div><div>${esc(nombre)}</div><div class="track"><div class="fill ${clase || ''}" style="width:${n / max * 100}%"></div></div></div><b>${n}</b></div>`;
+function compHTML(l, m, sinDatos) { // el local, su vecino un escalón arriba y lo típico de estas cuadras
+  const c = m.rival, mio = +m.resenas, med = m.barrio ? m.barrio.mediana : 0, max = Math.max(mio, c ? c.resenas : 0, med, 1);
+  return barra(l.n, mio, max) + (c ? barra(c.n, c.resenas, max, 'rival') : '') +
+    (m.barrio ? barra(`Lo típico en estas cuadras (${m.barrio.n} locales)`, med, max, 'barrio') : '') +
+    (m.lider ? '<p class="sub">Tiene más reseñas que todos los locales parecidos de estas cuadras.</p>' : !c && !m.barrio ? `<p class="sub">${sinDatos}</p>` : '');
 }
 function googleHTML(l) {
   if (!Store.cfg) return '';
@@ -118,8 +126,10 @@ function googleHTML(l) {
   else if (g) {
     h += g.local ? `<div class="row between"><strong>${esc(g.local.nombre)}</strong>${est(g.local)}</div>${g.local.mapa ? `<a href="${esc(g.local.mapa)}" target="_blank" rel="noopener">Verlo en Google Maps</a>` : ''}`
       : '<p>Google no encontró este local cerca de aquí. Puede que no tenga perfil o que figure con otro nombre: revísalo con "Abrir en Google Maps" y, si no aparece, márcalo arriba.</p>';
-    if (g.rival) h += `<div class="row between"><span class="sub">Competidor del mismo tipo: ${esc(g.rival.nombre)}</span>${est(g.rival)}</div>`;
-    else if (g.local) h += '<p class="sub">Google no mostró un competidor del mismo tipo a pocas cuadras.</p>';
+    if (g.rival) h += `<div class="row between"><span class="sub">Vecino parecido, un escalón más arriba: ${esc(g.rival.nombre)}</span>${est(g.rival)}</div>`;
+    else if (g.local && g.lider) h += '<p class="sub">Tiene más reseñas que todos los locales del mismo tipo de estas cuadras (sin contar cadenas).</p>';
+    else if (g.local) h += '<p class="sub">No hay un vecino de tamaño parecido con más reseñas a pocas cuadras.</p>';
+    if (g.barrio) h += `<p class="sub">Lo típico en estas cuadras: ${g.barrio.mediana} reseñas (mediana de ${g.barrio.n} locales del mismo tipo, sin cadenas).</p>`;
     if (g.local) h += '<p class="sub">Estos datos no se guardan. Si vendes, copia la nota y las reseñas en los campos de arriba: son el "antes".</p>';
   }
   if (g !== 'cargando') h += `<button class="btn block ${g ? '' : 'primary'}" data-google="1">${g ? 'Consultar de nuevo' : 'Traer datos de Google'}</button>`;
@@ -130,7 +140,7 @@ function pedirGoogle() {
   const id = S.localId, l = LOC[id];
   GOOGLE[id] = 'cargando'; render();
   Store.llamar({accion: 'google', nombre: l.n, dir: l.dir || '', lat: l.lat, lon: l.lon})
-    .then(j => { GOOGLE[id] = {local: j.local, rival: j.rival}; GINFO = {activo: true, quedan: j.quedan}; })
+    .then(j => { GOOGLE[id] = {local: j.local, rival: j.rival, barrio: j.barrio, lider: j.lider}; GINFO = {activo: true, quedan: j.quedan}; })
     .catch(e => { delete GOOGLE[id];
       toast({limite: 'Se acabaron las consultas de este mes. Usa "Abrir en Google Maps".', 'sin-clave': 'Falta pegar la clave de Google en la hoja (menú Ventas NFC).',
         accion: 'El puente de la hoja está antiguo: hay que actualizarlo.', google: 'Google rechazó la consulta. Usa "Abrir en Google Maps".'}[e.message] || 'Sin conexión. Usa "Abrir en Google Maps".'); })
@@ -161,7 +171,9 @@ function situacion(b, tieneRival) {
   if (b.perfil === 'no') return 'sinperfil';
   if (b.resenas === '' || b.resenas == null) return 'sin-datos';
   if (b.nota !== '' && b.nota != null && +b.nota < 4.2) return 'notabaja';
-  if (+b.resenas < 50) return tieneRival ? 'pocas' : 'pocas-sin-rival';
+  if (b.lider) return 'bien'; // ya supera a sus vecinos parecidos: el discurso es mantenerse arriba
+  // "Pocas" es relativo al barrio: 360 reseñas son pocas si el vecino parecido tiene 700.
+  if (+b.resenas < 50 || b.rivalArriba || (b.barrio && +b.resenas < b.barrio.mediana)) return tieneRival ? 'pocas' : 'pocas-sin-rival';
   return 'bien';
 }
 function guionHTML(fam, sit, vals) {
@@ -268,11 +280,8 @@ function vFicha(l) {
   h += `<div class="card"><div class="row between"><div class="label">Qué decir aquí</div>${chip([SITS[sit], sit === 'bien' ? 'c-idle' : 'c-brand'])}</div><div class="quote">${guionHTML(l.fam, sit, vals) || '<p>Este local está en "No visitar".</p>'}</div>
     ${!vacio(m.resenas) && b.perfil !== 'no' ? '<button class="btn block" data-diag="1">Mostrarle el mini diagnóstico</button>' : ''}</div>`;
   if (!vacio(m.resenas)) {
-    const mio = +m.resenas, max = Math.max(mio, c ? c.resenas : 0, 1);
     h += `<div class="card"><div class="label">Comparación (mismo tipo de local)</div>
-      <div class="bar"><div><div>${esc(l.n)}</div><div class="track"><div class="fill" style="width:${mio / max * 100}%"></div></div></div><b>${mio}</b></div>
-      ${c ? `<div class="bar"><div><div>${esc(c.n)}</div><div class="track"><div class="fill rival" style="width:${c.resenas / max * 100}%"></div></div></div><b>${c.resenas}</b></div>`
-          : `<p class="sub">Aún no hay datos de otro local del tipo "${esc(l.tipoN)}". Anota las reseñas de un competidor cercano y aparecerá aquí.</p>`}</div>`;
+      ${compHTML(l, m, `Aún no hay datos de otro local del tipo "${esc(l.tipoN)}". Trae los datos de Google o anota las reseñas de un competidor cercano.`)}</div>`;
   }
   if (S.paso === 'vendido') h += `<div class="card"><h2>Venta</h2><div class="row">${inp('cantidad', 'Unidades', 'number', 'min="1" inputmode="numeric"')}${inp('precio', 'Precio total ($)', 'number', 'min="0" inputmode="numeric"')}</div>
     ${sel('formato', 'Formato', ['Tarjeta', 'Soporte de mesa', 'Adhesivo', 'Otro'])}${inp('notaTxt', 'Nota', 'text', 'placeholder="ej. la dejé en la caja"')}
@@ -303,16 +312,14 @@ function vFicha(l) {
 function vDiag(l) {
   const b = mezcla(l), c = b.rival, sit = situacion(b, !!c), mio = +b.resenas;
   const pares = TODOS.filter(x => x.id !== l.id && x.tipo === l.tipo && IDX[x.id] && IDX[x.id].resenas != null).map(x => IDX[x.id].resenas);
-  const puesto = pares.filter(n => n > mio).length + 1, max = Math.max(mio, c ? c.resenas : 0, 1);
+  const puesto = pares.filter(n => n > mio).length + 1;
   const consejo = {pocas: 'diag:pocas', 'pocas-sin-rival': 'diag:pocas', notabaja: 'diag:notabaja', sinperfil: 'diag:sinperfil', bien: 'diag:bien'}[sit] || 'diag:pocas';
   return `<button class="back" data-diag="">‹ Volver a la ficha</button>
   <div class="label">Así se ve hoy en Google Maps</div><h1>${esc(l.n)}</h1>
   <div class="stats"><div class="stat"><b>${b.nota !== '' && b.nota != null ? '★ ' + esc(b.nota) : '–'}</b><span>nota</span></div><div class="stat"><b>${mio}</b><span>reseñas</span></div></div>
   <div class="card"><h2>Frente a otros locales del mismo tipo</h2>
-    <div class="bar"><div><div>${esc(l.n)}</div><div class="track"><div class="fill" style="width:${mio / max * 100}%"></div></div></div><b>${mio}</b></div>
-    ${c ? `<div class="bar"><div><div>${esc(c.n)}</div><div class="track"><div class="fill rival" style="width:${c.resenas / max * 100}%"></div></div></div><b>${c.resenas}</b></div>
-      ${pares.length ? `<p class="sub">Lugar ${puesto} de ${pares.length + 1} entre los locales de tipo "${esc(l.tipoN)}" que he revisado en el sector.</p>` : ''}`
-      : `<p class="sub">Todavía no he revisado otro local de tipo "${esc(l.tipoN)}" en el sector para comparar.</p>`}</div>
+    ${compHTML(l, b, `Todavía no he revisado otro local de tipo "${esc(l.tipoN)}" en el sector para comparar.`)}
+    ${c && !b.barrio && pares.length ? `<p class="sub">Lugar ${puesto} de ${pares.length + 1} entre los locales de tipo "${esc(l.tipoN)}" que he revisado en el sector.</p>` : ''}</div>
   <div class="card"><h2>Qué puede hacer</h2><p>${txt(consejo)}</p><p>${txt('diag:general')}</p></div>
   <p class="sub">Datos vistos en Google Maps el ${fechaCorta(hoy())}.</p>`;
 }
