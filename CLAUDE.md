@@ -23,6 +23,7 @@ Google, probarla con locales reales y probar todo en la calle.
 - `datos/locales.js`: lista base de locales. Se genera, no se edita a mano.
 - `datos/osm-crudo.json` y `datos/consulta-osm.txt`: lo que entregó OpenStreetMap y la consulta usada.
 - `herramientas/preparar-locales.js`: convierte lo de OpenStreetMap en la lista base y asigna familias.
+- `COLABORAR.md`: guía para quien se suma a editar (cuentas, primera vez, mensaje para Claude Code).
 - `preview/`: maqueta inicial con datos inventados (publicada como artefacto). Queda de referencia.
 
 - `apps-script/Codigo.gs`: el puente. Se pega dentro de la hoja de Google (Extensiones > Apps Script).
@@ -75,13 +76,33 @@ La app no vende; venden ciertos hábitos. Cada pantalla existe para forzar uno:
 | Seguimiento | Reseñas antes y después; verificación de perfiles nuevos |
 | Resumen | Números para el grupo y exportar a Excel |
 
-## Arquitectura (propuesta, sin implementar)
-- **Interfaz:** webapp instalable en la pantalla de inicio (PWA). El usuario nunca abre la hoja en la calle.
-- **Datos:** un archivo de Google Sheets. La app escribe cada visita una sola vez en una pestaña de datos
-  crudos; las demás pestañas (Seguimiento, Rendición al grupo, Motivos del no, Casos) se calculan con fórmulas.
-  Cada pestaña se descarga como Excel. La hoja es también el respaldo.
-- **Puente:** Google Apps Script entre la webapp y la hoja (mismo esquema que EcoRanval).
-- **Guiones:** viven en una pestaña editable de la hoja, no en el código.
+## Quién edita y cómo trabajar (léelo antes de cambiar algo)
+Desde el 2026-11-29 edita también el primo, que usa la app en la calle y puede ser principiante.
+Con quien sea que estés trabajando:
+- Háblale en español de Chile, en simple, y explica cada concepto nuevo la primera vez que aparece.
+- Propón antes de cambiar: qué cambiarías, por qué y qué podría romperse. Espera su OK.
+- Cambios chicos, de a uno. Antes de empezar, `git pull` para traer lo que haya subido el otro.
+- Prueba en local antes de publicar (ver "Cómo probar"). Antes de cada `git push`, resume en simple
+  qué cambió y espera su OK: el push publica la app en el teléfono de inmediato.
+- Si un cambio toca algo de la lista de abajo, dilo explícitamente antes de hacerlo.
+
+## Lo que no se puede romper
+Hay datos reales del primo en su teléfono y en la hoja. Estas piezas los sostienen:
+1. **Las columnas de la hoja.** `COLS` en `apps-script/Codigo.gs` se lee por posición. Nunca reordenar ni
+   renombrar columnas; una columna nueva va **al final** de `COLS` y con el mismo nombre en `guardarVisita`
+   y `descargarCSV` de `app.js`.
+2. **Las claves del navegador** `ventas-nfc-v1` y `ventas-nfc-cfg` en `app.js`. Si cambian, el teléfono
+   "olvida" sus datos y la conexión con la hoja.
+3. **Los identificadores de los locales** (`osm-n…`, `osm-w…`, `man-…`). Cada visita apunta a uno. Al
+   regenerar `datos/locales.js`, un local que desapareció de OpenStreetMap deja sus visitas sin ficha.
+4. **Las claves de familia** (`comida`, `cafe`, `rapida`…) y **las claves de los guiones**
+   (`gancho:comida`, `sit:pocas`, `cierre`…). Los textos se pueden cambiar; las claves no, porque el
+   código y la pestaña "Guiones" de la hoja las buscan por ese nombre.
+5. **Nada de lo que trae Google se guarda** (ni en el teléfono ni en la hoja): lo prohíben sus condiciones.
+6. **Ninguna clave en el código.** El repositorio es público.
+7. **El puente no se actualiza con un push.** Un cambio en `Codigo.gs` solo vale cuando el dueño de la
+   hoja lo pega en Apps Script y publica una versión nueva. Si la app cambia y el puente no, puede fallar:
+   cambia primero el puente y después la app.
 
 ## Decisiones tomadas (con su porqué)
 - **Un solo usuario, sin login.** La usa solo el primo; el grupo recibe los Excel.
@@ -124,7 +145,6 @@ La app no vende; venden ciertos hábitos. Cada pantalla existe para forzar uno:
 ## Reglas del proyecto
 - Costo cero. Cualquier servicio que pueda cobrar se avisa antes.
 - Secretos (claves de API) nunca en el código ni en el repo: van en las propiedades del Apps Script o en `.env`.
-- Probar antes de publicar; resumen en simple y OK de Bastián antes de cada push.
 - Commits chicos, en español, explicando el porqué.
 
 ## Cómo probar
@@ -132,6 +152,8 @@ La app no vende; venden ciertos hábitos. Cada pantalla existe para forzar uno:
 2. Abrir `http://localhost:8123` en el navegador. Para verla como teléfono: F12 y el ícono de celular.
 3. Control: aparece la pantalla "Hoy"; en "Locales" se ven locales reales de Manuel Montt y Providencia.
 Los datos de prueba se borran desde Resumen > "Borrar datos de prueba".
+Ojo: probar en local **sin conectar la hoja real**. Si se conecta, lo que se registre al probar queda en
+la hoja de verdad, mezclado con las visitas reales.
 
 Para cambiar de sector: editar las coordenadas en `datos/consulta-osm.txt`, volver a descargar y correr
 `node herramientas/preparar-locales.js`.
