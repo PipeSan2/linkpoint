@@ -20,6 +20,15 @@ Las 5 etapas quedaron hechas el 2026-11-30:
    **Locales agregados a mano** (botón en Locales, Rutas y en cada ruta): para lo que no está en la lista
    ni en Google Maps. Guardan `creador`, `equipo`, `comuna` y `fecha` (al final de `COLS_LOCAL`) y abren
    la ficha para hacer el sondeo ahí mismo. Con "Usar mi ubicación" quedan con coordenadas y entran a rutas.
+   **Google cerca** (2026-11-30, botón en Locales y Rutas): OpenStreetMap trae pocos locales chicos en Chile,
+   así que la app pide al puente (acción `cerca`) los hasta 20 locales de Google más cercanos al teléfono,
+   por rubro (`TIPOS_GOOGLE` en `Codigo.gs`) y radio. Gasta 1 consulta de la bolsa `cerca` (`LIMITE_MES`).
+   Lo de Google vive solo en memoria (`GCERCA`); se empareja con la lista por nombre parecido a menos de
+   80 m (`emparejar()`). Para sondear uno que falta se agrega a mano con id `gpl-<place_id>` (lo único de
+   Google que se guarda) y el nombre que escribe la persona mirando el letrero. Filtro "pocas reseñas"
+   (menos de 50 / 20 / sin reseñas) en Google cerca y en Locales (con reseñas anotadas o traídas en vivo).
+   Requiere clave de Google en la hoja (menú LinkPoint > Clave de Google), de Felipe, con dos topes para
+   que el costo sea cero: `LIMITE_MES` en el puente y cuotas diarias en la consola de Google Cloud.
 4. **Estadísticas**: Resumen muestra, con filtro grupo/equipo/yo, "% receptivo" (recibimiento 4 o 5) y
    promedios por familia, tipo, comuna, años, rasgos, integrante, equipo y hora, y qué se vendió. El puente
    escribe lo mismo en la pestaña "Sondeo".

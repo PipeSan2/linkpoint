@@ -258,6 +258,65 @@ function pedirGoogle() {
     .finally(() => { if (S.localId === id) render(); });
 }
 
+/* ---------- Google cerca: rellenar lo que falta en OpenStreetMap ----------
+   Trae hasta 20 locales de Google alrededor de donde estás (1 consulta de las 900 gratis del mes).
+   Lo que trae Google vive solo en GCERCA mientras la app está abierta (sus condiciones no permiten guardarlo).
+   Para hacer el sondeo de uno que no está en la lista, se agrega a mano: el nombre lo escribes tú, como lo ves
+   en el letrero, y lo único de Google que se guarda es su identificador (permitido). */
+let GCERCA = null;   // {lugares, pos, cuando}
+let GMATCH = {};     // id de local de la lista -> lugar de Google (para mostrar reseñas en vivo y filtrar)
+const POCAS = {todas: ['Todas', Infinity], p50: ['Menos de 50 reseñas', 50], p20: ['Menos de 20', 20], p0: ['Sin reseñas', 1]};
+const normal = t => sinTildes(String(t || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+function emparejar() { // un lugar de Google = un local de la lista si el nombre se parece y está a menos de 80 m
+  GMATCH = {};
+  if (!GCERCA) return;
+  const cand = Object.values(LOC).filter(l => l.lat != null && metros(GCERCA.pos, l) < 2500);
+  GCERCA.lugares.forEach(g => {
+    g.localId = null;
+    const ng = normal(g.nombre);
+    const l = LOC['gpl-' + g.id] || cand.find(l => { const nl = normal(l.n); return nl && ng && (nl.includes(ng) || ng.includes(nl)) && metros(l, g) < 80; });
+    if (l) { g.localId = l.id; GMATCH[l.id] = g; }
+  });
+}
+function buscarGoogle() {
+  if (!Store.cfg) return toast('Primero conecta la hoja de Google en Resumen.');
+  if (!navigator.geolocation) return toast('Este navegador no entrega ubicación.');
+  S.gBuscando = true; render(); toast('Buscando tu ubicación…');
+  navigator.geolocation.getCurrentPosition(p => {
+    const pos = {lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6)}; S.pos = pos;
+    Store.llamar({accion: 'cerca', lat: pos.lat, lon: pos.lon, radio: S.gRadio, familia: S.gFam === 'todas' ? '' : S.gFam})
+      .then(j => { GCERCA = {lugares: j.lugares || [], pos, cuando: new Date()}; GINFO = {activo: true, quedan: j.quedan}; emparejar(); toast((j.lugares || []).length + ' locales de Google cerca de ti.'); })
+      .catch(e => toast({limite: 'Se acabaron las consultas gratis de este mes. Sigue con la lista y agregando a mano.', 'sin-clave': 'La hoja todavía no tiene clave de Google.',
+        accion: 'El puente de la hoja está antiguo: hay que actualizarlo.', ubicacion: 'No llegó tu ubicación.', google: 'Google rechazó la consulta.'}[e.message] || 'Sin conexión. Inténtalo de nuevo.'))
+      .finally(() => { S.gBuscando = false; render(); });
+  }, () => { S.gBuscando = false; render(); toast('No se pudo obtener la ubicación. Revisa el permiso.'); }, {enableHighAccuracy: true, timeout: 10000});
+}
+function vGoogle() {
+  const sinClave = GINFO && GINFO.activo === false;
+  const fams = [['todas', 'Todos los rubros']].concat(Object.entries(FAM).filter(([k]) => k !== 'novisitar'));
+  let h = `<button class="back" data-cerrar-google="1">‹ Volver</button><h1>Google cerca</h1>
+  <p class="sub">Muestra los locales que Google conoce alrededor tuyo, para encontrar los que faltan en la lista. Cada búsqueda trae hasta 20 y gasta 1 consulta de las gratis del mes${GINFO && GINFO.quedan != null ? ` (quedan <b>${GINFO.quedan}</b>)` : ''}. Al llegar al límite se detiene sola: no se cobra nada.</p>`;
+  if (!Store.cfg) return h + '<p class="sub">Primero conecta la hoja de Google en Resumen.</p>';
+  if (sinClave) return h + '<div class="card"><p>Tu hoja todavía no tiene clave de Google. Mientras tanto, sigue con la lista y agrega a mano los que falten.</p></div>';
+  h += `<div class="card"><div class="row"><label class="f">Rubro<select id="g-fam">${fams.map(([k, t]) => `<option value="${k}" ${k === S.gFam ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label class="f">Alrededor<select id="g-radio">${[[300, '300 m'], [500, '500 m'], [1000, '1 km']].map(([v, t]) => `<option value="${v}" ${v === S.gRadio ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <button class="btn primary block" data-buscar-google="1" ${S.gBuscando ? 'disabled' : ''}>${S.gBuscando ? 'Buscando…' : 'Buscar donde estoy'}</button>
+    <p class="sub">Tip: elige un rubro para que los 20 resultados sean de ese tipo.</p></div>`;
+  if (!GCERCA) return h;
+  const lim = POCAS[S.gPocas][1];
+  let L = GCERCA.lugares.map(g => Object.assign(g, {_d: metros(GCERCA.pos, g)})).filter(g => g.resenas < lim);
+  L.sort(S.gOrden === 'resenas' ? (a, b) => a.resenas - b.resenas || a._d - b._d : (a, b) => a._d - b._d);
+  h += `<div class="opts">${Object.entries(POCAS).map(([k, [t]]) => `<button class="opt" aria-pressed="${S.gPocas === k}" data-gpocas="${k}">${t}</button>`).join('')}</div>
+    <div class="opts"><button class="opt" aria-pressed="${S.gOrden !== 'resenas'}" data-gorden="cerca">Más cerca primero</button><button class="opt" aria-pressed="${S.gOrden === 'resenas'}" data-gorden="resenas">Menos reseñas primero</button></div>
+    <p class="sub">${L.length} de ${GCERCA.lugares.length} locales. <span class="gm">Google Maps</span></p>`;
+  h += L.map(g => { const l = g.localId && LOC[g.localId], i = l && IDX[l.id];
+    return `<div class="item"><div class="row between"><strong>${esc(g.nombre)}</strong><span class="dist">${g._d < 1000 ? Math.round(g._d / 10) * 10 + ' m' : (g._d / 1000).toFixed(1) + ' km'}</span></div>
+      <div class="sub">${esc(g.tipoN)}${g.dir ? ' · ' + esc(g.dir) : ''}</div>
+      <div class="row"><span class="rating">★ ${esc(g.nota === '' ? '–' : g.nota)} (${g.resenas})</span>${g.resenas < 50 ? chip([g.resenas ? 'Pocas reseñas' : 'Sin reseñas', 'c-brand']) : ''}${i && i.ult ? chip(EST[i.ult.resultado]) : l ? chip(['En la lista', 'c-idle']) : chip(['No está en la lista', 'c-warn'])}</div>
+      <div class="row">${l ? `<button class="btn small primary" data-abrir="${l.id}">Abrir ficha y sondeo</button>` : `<button class="btn small primary" data-desde-google="${esc(g.id)}">Agregar y hacer sondeo</button>`}${g.mapa ? `<a class="btn small ghost" href="${esc(g.mapa)}" target="_blank" rel="noopener">Ver en Maps</a>` : ''}</div></div>`; }).join('');
+  return h + '<p class="sub">Estos datos de Google no se guardan: se ven solo mientras la app está abierta.</p>';
+}
+
 function aviso() { // franja de arriba: dice dónde están guardados los datos
   const e = $('#aviso'), n = Store.datos.pend.length;
   if (!Store.cfg) { e.className = 'demo'; e.textContent = 'Modo prueba: lo que registres se guarda solo en este navegador. Conecta la hoja de Google en Resumen.'; }
@@ -328,7 +387,8 @@ let RUTA_DE = {};
 const idsRuta = r => String(r.locales || '').split(' ').filter(Boolean);
 
 const S = {tab: 'hoy', localId: null, paso: null, agregando: false, diag: false, b: {}, fam: 'todas', q: '', pos: null, limite: 40, borrar: false, gf: 'comida', gs: 'pocas',
-  editYo: false, rutaId: null, ver: 'grupo', rN: 20, rFam: 'todas'};
+  editYo: false, rutaId: null, ver: 'grupo', rN: 20, rFam: 'todas',
+  google: false, gBuscando: false, gFam: 'todas', gRadio: 500, gPocas: 'todas', gOrden: 'cerca', lPocas: 'todas'};
 
 /* ---------- campos de formulario: todo lo que se escribe queda en S.b ---------- */
 const inp = (f, label, type, extra) => `<label class="f">${label}<input data-f="${f}" id="f-${f}" type="${type}" value="${esc(S.b[f] ?? '')}" ${extra || ''}></label>`;
@@ -378,16 +438,20 @@ function vHoy() {
 /* ---------- pantalla: Locales ---------- */
 function listaFiltrada() {
   const q = S.q.trim().toLowerCase();
-  let l = TODOS.filter(x => (S.fam === 'todas' ? x.fam !== 'novisitar' : x.fam === S.fam) && (!q || (x.n + ' ' + x.dir).toLowerCase().includes(q)));
+  const lim = POCAS[S.lPocas][1];
+  let l = TODOS.filter(x => (S.fam === 'todas' ? x.fam !== 'novisitar' : x.fam === S.fam) && (!q || (x.n + ' ' + x.dir).toLowerCase().includes(q)) && (lim === Infinity || (resenasDe(x.id) != null && resenasDe(x.id) < lim)));
   if (S.pos) { l.forEach(x => x._d = metros(S.pos, x)); l.sort((a, b) => a._d - b._d); }
   return l;
 }
+// reseñas conocidas de un local: lo anotado a mano manda; si no, lo que trajo Google en vivo
+const resenasDe = id => IDX[id] && IDX[id].resenas != null ? IDX[id].resenas : GMATCH[id] ? GMATCH[id].resenas : null;
 function listaHTML() {
   const l = listaFiltrada();
   return `<p class="sub">${l.length} locales${S.pos ? ', del más cercano al más lejano' : ', por orden alfabético'}.</p>` +
     l.slice(0, S.limite).map(x => { const i = IDX[x.id] || {};
       const r = RUTA_DE[x.id];
-      const extra = (i.ult ? chip(EST[i.ult.resultado]) : '') + (i.resenas != null ? `<span class="rating">★ ${esc(i.nota || '–')} (${i.resenas})</span>` : '') + (i.nfc ? chip(['Ya tiene NFC','c-idle']) : '') +
+      const gm = GMATCH[x.id];
+      const extra = (i.ult ? chip(EST[i.ult.resultado]) : '') + (i.resenas != null ? `<span class="rating">★ ${esc(i.nota || '–')} (${i.resenas})</span>` : gm ? `<span class="rating">★ ${esc(gm.nota === '' ? '–' : gm.nota)} (${gm.resenas}) en Google</span>` : '') + (i.nfc ? chip(['Ya tiene NFC','c-idle']) : '') +
         (r ? chip([r.equipo === YO.equipo ? 'En tu ruta' : 'Ruta de ' + r.equipo, r.equipo === YO.equipo ? 'c-brand' : 'c-idle']) : '');
       return `<button class="item con-av" data-abrir="${x.id}">${avatar(x)}<span class="cuerpo"><span class="row between"><strong>${esc(x.n)}</strong>${S.pos ? `<span class="dist">${x._d < 1000 ? Math.round(x._d / 10) * 10 + ' m' : (x._d / 1000).toFixed(1) + ' km'}</span>` : ''}</span>
       <span class="sub">${esc(x.tipoN)}${x.dir ? ' · ' + esc(x.dir) : ''}</span>${extra ? `<span class="row">${extra}</span>` : ''}</span></button>`; }).join('') +
@@ -396,9 +460,11 @@ function listaHTML() {
 function vLocales() {
   return `<h1>Locales</h1>
   <div class="card zona"><div class="row between nowrap"><span><span class="label">Zona</span><br><strong>${esc(ZONA)}</strong></span><button class="btn small" data-zonas="1">Cambiar</button></div></div>
-  <div class="row"><button class="btn small ${S.pos ? '' : 'primary'}" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button><button class="btn small ghost" data-agregar="1">Agregar uno que falta</button></div>
+  <div class="row"><button class="btn small ${S.pos ? '' : 'primary'}" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button><button class="btn small" data-google-cerca="1">Buscar en Google cerca</button><button class="btn small ghost" data-agregar="1">Agregar uno que falta</button></div>
   <input id="buscar" type="search" placeholder="Buscar por nombre o calle" value="${esc(S.q)}" aria-label="Buscar por nombre o calle">
   <div class="opts"><button class="opt" aria-pressed="${S.fam === 'todas'}" data-fam="todas">Todas</button>${Object.entries(FAM).map(([k, t]) => `<button class="opt" aria-pressed="${S.fam === k}" data-fam="${k}">${t}</button>`).join('')}</div>
+  <div class="opts">${Object.entries(POCAS).map(([k, [t]]) => `<button class="opt" aria-pressed="${S.lPocas === k}" data-lpocas="${k}">${t}</button>`).join('')}</div>
+  ${S.lPocas !== 'todas' ? '<p class="sub">Solo se filtran los locales con reseñas conocidas: las que anotaste o las que trajo "Buscar en Google cerca".</p>' : ''}
   <div id="lista" class="stack">${listaHTML()}</div>
   <p class="sub">Lista de locales: © colaboradores de OpenStreetMap. Puede faltar alguno; agrégalo con el botón de arriba.</p>`;
 }
@@ -426,7 +492,9 @@ function vAgregar() {
   <p class="sub">Para un local que no aparece en la lista, en tu ruta ni en Google Maps. Después de guardarlo se abre su ficha para hacer el sondeo.</p>
   ${YO.nombre ? `<div class="row between nowrap"><span class="sub">Lo agregas tú: <b>${esc(YO.nombre)}</b>${YO.equipo ? ' · ' + esc(YO.equipo) : ''}</span><button class="btn small ghost" data-yo="1">Cambiar</button></div>`
     : '<p class="sub"><b>Primero escribe tu nombre y equipo</b> en Hoy: quedan registrados como quien agregó el local.</p>'}
-  <div class="card">${inp('aNombre', 'Nombre del local', 'text')}${sel('aFam', 'Familia', Object.entries(FAM).filter(([k]) => k !== 'novisitar'))}
+  ${S.b.gId ? `<div class="card"><div class="row between"><div class="label">En Google aparece como</div><span class="gm">Google Maps</span></div><p><b>${esc(S.b.gNombre)}</b>${S.b.gTipo ? ' · ' + esc(S.b.gTipo) : ''}${S.b.gDir ? '<br>' + esc(S.b.gDir) : ''}</p>
+    <p class="sub">Escribe abajo el nombre y la dirección como los ves en el letrero: Google no permite guardar sus datos. Solo se guarda el enlace al local en Google.</p></div>` : ''}
+  <div class="card">${inp('aNombre', 'Nombre del local', 'text', S.b.gId ? 'placeholder="como dice el letrero"' : '')}${sel('aFam', 'Familia', Object.entries(FAM).filter(([k]) => k !== 'novisitar'))}
   ${inp('aTipo', 'Qué es exactamente (ej. barbería, dentista)', 'text')}${inp('aDir', 'Dirección', 'text', 'placeholder="ej. Manuel Montt 188"')}
   ${inp('aComuna', 'Comuna', 'text', 'list="comunas-a" placeholder="ej. Maipú" autocomplete="off"')}<datalist id="comunas-a">${COMUNAS.map(c => `<option value="${c}">`).join('')}</datalist>
   <div class="row"><button class="btn small" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button></div>
@@ -509,7 +577,8 @@ function vFicha(l) {
   const i = IDX[l.id] || {vis: []}, b = S.b, m = mezcla(l), c = m.rival;
   // la comuna ayuda a Google a no confundir locales con el mismo nombre; la lista original cruza Providencia y Ñuñoa
   const lugar = l.zona ? (/^Cerca/.test(l.zona) ? '' : l.zona) : 'Santiago';
-  const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([l.n, l.dir, lugar].filter(Boolean).join(' '));
+  const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([l.n, l.dir, lugar].filter(Boolean).join(' ')) +
+    (/^gpl-/.test(l.id) ? '&query_place_id=' + encodeURIComponent(l.id.slice(4)) : ''); // los que vienen de Google abren su ficha exacta
   let h = `<button class="back" data-volver="1">‹ Volver${S.rutaId ? ' a la ruta' : S.tab === 'hoy' ? ' a Hoy' : ' a la lista'}</button><h1>${esc(l.n)}</h1><p class="sub">${esc(l.tipoN)} · ${FAM[l.fam]}${l.dir ? ' · ' + esc(l.dir) : ''}</p>
   <div class="row">${i.ult ? chip(EST[i.ult.resultado]) : chip(['Sin visitar','c-idle'])}<a href="${mapa}" target="_blank" rel="noopener">Abrir en Google Maps</a></div>
   ${l.manual && l.creador ? `<p class="sub">Agregado a mano por <b>${esc(l.creador)}</b>${l.equipo ? ' (' + esc(l.equipo) + ')' : ''}${l.fecha ? ' el ' + fechaCorta(l.fecha) : ''}.</p>` : ''}
@@ -612,7 +681,7 @@ function vRutas() {
     <label class="f">Rubro<select id="r-fam">${fams.map(([k, t]) => `<option value="${k}" ${k === S.rFam ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     <div class="row"><button class="btn small" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button></div>
     <button class="btn primary block" data-armar="1">Armar ruta</button></div>
-  <button class="btn block" data-agregar="1">Agregar un local que no está en la lista</button>
+  <div class="row"><button class="btn" data-google-cerca="1">Buscar en Google cerca</button><button class="btn" data-agregar="1">Agregar un local que no está</button></div>
   <div class="label">Rutas del grupo</div>${otras.map(rutaItem).join('') || '<p class="sub">Nadie más tiene rutas abiertas.</p>'}
   ${Store.cfg ? '' : '<p class="sub">Para ver las rutas del resto del grupo, conecta la hoja de Google en Resumen.</p>'}`;
 }
@@ -731,10 +800,10 @@ const TABS = [['hoy', 'Hoy', '<path d="M4 7h16M4 12h16M4 17h10"/>'], ['locales',
 function render() {
   const l = S.localId && LOC[S.localId];
   const ruta = S.rutaId && (Store.datos.rutas || []).find(r => r.id === S.rutaId);
-  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : S.zonas ? vZonas() : ruta ? vRuta(ruta) : ({hoy: vHoy, locales: vLocales, rutas: vRutas, guion: vGuion, resumen: vResumen}[S.tab])();
-  $('#tabs').innerHTML = TABS.map(t => `<button data-tab="${t[0]}" ${S.tab === t[0] && !l && !S.agregando && !S.zonas && !ruta ?'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[1]}</button>`).join('');
+  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : S.google ? vGoogle() : S.zonas ? vZonas() : ruta ? vRuta(ruta) : ({hoy: vHoy, locales: vLocales, rutas: vRutas, guion: vGuion, resumen: vResumen}[S.tab])();
+  $('#tabs').innerHTML = TABS.map(t => `<button data-tab="${t[0]}" ${S.tab === t[0] && !l && !S.agregando && !S.zonas && !S.google && !ruta ?'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[1]}</button>`).join('');
 }
-function ir(tab) { S.tab = tab; S.localId = null; S.paso = null; S.agregando = false; S.zonas = false; S.diag = false; S.rutaId = null; S.editYo = false; S.borrar = false; render(); window.scrollTo(0, 0); }
+function ir(tab) { S.tab = tab; S.localId = null; S.paso = null; S.agregando = false; S.zonas = false; S.diag = false; S.rutaId = null; S.editYo = false; S.google = false; S.borrar = false; render(); window.scrollTo(0, 0); }
 function abrir(id) {
   const i = IDX[id] || {};
   S.localId = id; S.paso = null; S.agregando = false; S.diag = false;
@@ -844,9 +913,23 @@ document.addEventListener('click', e => {
     const n = (S.b.aNombre || '').trim(); if (!n) return toast('Falta el nombre del local.');
     if (!YO.nombre) { toast('Primero escribe tu nombre y equipo.'); return ir('hoy'); }
     const tipo = (S.b.aTipo || '').trim() || FAM[S.b.aFam], comuna = (S.b.aComuna || '').trim();
-    const l = {id: 'man-' + Date.now(), n, fam: S.b.aFam, tipo: tipo.toLowerCase(), tipoN: tipo, dir: (S.b.aDir || '').trim(), lat: S.pos ? S.pos.lat : null, lon: S.pos ? S.pos.lon : null, manual: true,
+    // si viene de "Google cerca", el id lleva el identificador de Google (lo único que se puede guardar)
+    if (S.b.gId && LOC['gpl-' + S.b.gId]) { toast('Ese local ya está agregado.'); return abrir('gpl-' + S.b.gId); }
+    const l = {id: S.b.gId ? 'gpl-' + S.b.gId : 'man-' + Date.now(), n, fam: S.b.aFam, tipo: tipo.toLowerCase(), tipoN: tipo, dir: (S.b.aDir || '').trim(), lat: S.pos ? S.pos.lat : null, lon: S.pos ? S.pos.lon : null, manual: true,
       creador: YO.nombre, equipo: YO.equipo, comuna, fecha: hoy(), zona: comuna}; // zona = comuna: la usan el sondeo y "Abrir en Google Maps"
-    Store.agregarLocal(l); toast('Local agregado. Haz el sondeo aquí.'); return abrir(l.id);
+    Store.agregarLocal(l); emparejar(); toast('Local agregado. Haz el sondeo aquí.'); return abrir(l.id);
+  }
+  if (d.googleCerca) { S.google = true; S.localId = null; render(); return window.scrollTo(0, 0); }
+  if (d.cerrarGoogle) { S.google = false; render(); return window.scrollTo(0, 0); }
+  if (d.buscarGoogle) return buscarGoogle();
+  if (d.gpocas) { S.gPocas = d.gpocas; return render(); }
+  if (d.gorden) { S.gOrden = d.gorden; return render(); }
+  if (d.lpocas) { S.lPocas = d.lpocas; S.limite = 40; return render(); }
+  if (d.desdeGoogle) {
+    const g = GCERCA && GCERCA.lugares.find(x => x.id === d.desdeGoogle); if (!g) return;
+    const comuna = ZONA !== ZONA_ORIGINAL && !/^Cerca/.test(ZONA) ? ZONA : YO.comuna;
+    S.agregando = true; S.b = {aNombre: '', aFam: g.fam, aTipo: '', aDir: '', aComuna: comuna || '', gId: g.id, gNombre: g.nombre, gDir: g.dir, gTipo: g.tipoN};
+    render(); return window.scrollTo(0, 0);
   }
   if (d.ubicar) {
     if (!navigator.geolocation) return toast('Este navegador no entrega ubicación. Busca por nombre o calle.');
@@ -877,6 +960,8 @@ document.addEventListener('change', e => { // al salir de estos campos se redibu
   if (S.localId && ['resenas', 'perfil', 'nota', 'nfc', 'antiguedad'].includes(e.target.dataset.f)) render();
   if (e.target.id === 'r-n') { S.rN = +e.target.value; }
   if (e.target.id === 'r-fam') { S.rFam = e.target.value; }
+  if (e.target.id === 'g-fam') { S.gFam = e.target.value; }
+  if (e.target.id === 'g-radio') { S.gRadio = +e.target.value; }
   if (e.target.id === 'g-f') { S.gf = e.target.value; render(); }
   if (e.target.id === 'g-s') { S.gs = e.target.value; render(); }
 });

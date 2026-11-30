@@ -141,6 +141,51 @@ function google_(d) {
   } catch (err) { return {ok: false, error: 'google', detalle: String(err.message || err)}; }
 }
 
+// Locales de Google alrededor de un punto (botón "Buscar en Google cerca" de la app). Rellena lo que falta en
+// OpenStreetMap. Una consulta = hasta 20 locales, los más cercanos. Cuenta en la misma bolsa 'cerca' (900 al
+// mes, bajo las 1.000 gratis): al llegar al límite deja de consultar y no se cobra nada.
+// Nada de esto se escribe en la hoja (condiciones de Google): vive solo en la pantalla de la app.
+const TIPOS_GOOGLE = {
+  comida: ['restaurant', 'bar', 'pub'],
+  cafe: ['cafe', 'coffee_shop', 'bakery', 'ice_cream_shop'],
+  rapida: ['fast_food_restaurant', 'meal_takeaway', 'pizza_restaurant', 'hamburger_restaurant', 'sandwich_shop'],
+  salud: ['dentist', 'doctor', 'physiotherapist'],
+  belleza: ['beauty_salon', 'hair_salon', 'hair_care', 'barber_shop', 'nail_salon', 'spa'],
+  autos: ['car_repair', 'car_wash', 'bicycle_store', 'auto_parts_store'],
+  servicios: ['laundry', 'gym', 'locksmith', 'travel_agency'],
+  mascotas: ['veterinary_care', 'pet_store'],
+  tiendas: ['clothing_store', 'convenience_store', 'grocery_store', 'hardware_store', 'florist', 'book_store', 'shoe_store',
+    'jewelry_store', 'furniture_store', 'electronics_store', 'liquor_store', 'gift_shop', 'store']
+};
+function familiaGoogle_(tipo) {
+  for (const f in TIPOS_GOOGLE) if (TIPOS_GOOGLE[f].indexOf(tipo) >= 0) return f;
+  return 'tiendas';
+}
+function cercaGoogle_(d) {
+  const key = PropertiesService.getScriptProperties().getProperty('GOOGLE_KEY');
+  if (!key) return {ok: false, error: 'sin-clave'};
+  const lat = Number(d.lat), lon = Number(d.lon);
+  if (!d.lat || !d.lon || isNaN(lat) || isNaN(lon)) return {ok: false, error: 'ubicacion'};
+  const tipos = d.familia && TIPOS_GOOGLE[d.familia] ? TIPOS_GOOGLE[d.familia]
+    : Object.keys(TIPOS_GOOGLE).reduce(function (a, f) { return a.concat(TIPOS_GOOGLE[f]); }, []);
+  if (!cupo_('cerca')) return {ok: false, error: 'limite', quedan: 0};
+  try {
+    const ps = places_('searchNearby',
+      'places.id,places.displayName,places.shortFormattedAddress,places.location,places.primaryType,places.primaryTypeDisplayName,places.rating,places.userRatingCount,places.googleMapsUri,places.businessStatus',
+      {includedTypes: tipos, maxResultCount: 20, rankPreference: 'DISTANCE', languageCode: 'es', regionCode: 'CL',
+       locationRestriction: {circle: {center: {latitude: lat, longitude: lon}, radius: Math.min(Math.max(Number(d.radio) || 500, 100), 1500)}}}, key);
+    const lugares = ps.filter(function (p) {
+      return p.businessStatus !== 'CLOSED_PERMANENTLY' && !CADENAS.test(p.displayName ? p.displayName.text : '');
+    }).map(function (p) {
+      return {id: p.id, nombre: p.displayName ? p.displayName.text : '', dir: p.shortFormattedAddress || '',
+        lat: p.location ? p.location.latitude : null, lon: p.location ? p.location.longitude : null,
+        tipoN: p.primaryTypeDisplayName ? p.primaryTypeDisplayName.text : '', fam: familiaGoogle_(p.primaryType),
+        nota: p.rating == null ? '' : p.rating, resenas: p.userRatingCount || 0, mapa: p.googleMapsUri || ''};
+    });
+    return {ok: true, lugares: lugares, quedan: quedan_()};
+  } catch (err) { return {ok: false, error: 'google', detalle: String(err.message || err).slice(0, 300)}; }
+}
+
 function prepararHoja() {
   encabezados_(hoja_('Visitas', COLS), COLS); // si la versión nueva trae columnas extra, las agrega al final
   hoja_('Locales agregados', COLS_LOCAL);
@@ -171,6 +216,7 @@ function doPost(e) {
 
   if (d.accion === 'ping') return json_({ok: true});
   if (d.accion === 'google') return json_(google_(d));
+  if (d.accion === 'cerca') return json_(cercaGoogle_(d));
   if (d.accion === 'todo') return json_({ok: true, google: {activo: !!PropertiesService.getScriptProperties().getProperty('GOOGLE_KEY'), quedan: quedan_()}, visitas: leer_('Visitas', COLS), locales: leer_('Locales agregados', COLS_LOCAL),
     rutas: leer_('Rutas', COLS_RUTA),
     guiones: leer_('Guiones', COLS_GUION).map(function (g) { return {clave: g.clave, texto: g.texto}; })});
