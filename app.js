@@ -202,6 +202,8 @@ function compHTML(l, m, sinDatos) { // el local, su vecino un escalón arriba y 
 }
 function googleHTML(l) {
   if (!Store.cfg) return '';
+  // Hoja sin clave de Google (costo cero): no se ofrece el botón, se anota a mano mirando Google Maps
+  if (GINFO && GINFO.activo === false) return '<p class="sub">Esta hoja trabaja sin clave de Google: toca "Abrir en Google Maps" y anota arriba la nota y las reseñas.</p>';
   const g = GOOGLE[l.id], est = r => `<span class="rating">★ ${esc(vacio(r.nota) ? '–' : r.nota)} (${esc(r.resenas)})</span>`;
   let h = `<div class="card"><div class="row between"><div class="label">En vivo</div><span class="gm">Google Maps</span></div>`;
   if (g === 'cargando') h += '<p class="sub">Consultando a Google…</p>';
@@ -224,7 +226,7 @@ function pedirGoogle() {
   Store.llamar({accion: 'google', nombre: l.n, dir: l.dir || '', lat: l.lat, lon: l.lon})
     .then(j => { GOOGLE[id] = {local: j.local, rival: j.rival, barrio: j.barrio, lider: j.lider}; GINFO = {activo: true, quedan: j.quedan}; })
     .catch(e => { delete GOOGLE[id];
-      toast({limite: 'Se acabaron las consultas de este mes. Usa "Abrir en Google Maps".', 'sin-clave': 'Falta pegar la clave de Google en la hoja (menú Ventas NFC).',
+      toast({limite: 'Se acabaron las consultas de este mes. Usa "Abrir en Google Maps".', 'sin-clave': 'Esta hoja no tiene clave de Google. Usa "Abrir en Google Maps" y anota a mano.',
         accion: 'El puente de la hoja está antiguo: hay que actualizarlo.', google: 'Google rechazó la consulta. Usa "Abrir en Google Maps".'}[e.message] || 'Sin conexión. Usa "Abrir en Google Maps".'); })
     .finally(() => { if (S.localId === id) render(); });
 }
@@ -466,7 +468,7 @@ function vResumen() {
     <button class="btn block" data-csv="1">Descargar visitas (CSV)</button></div>
   <div class="card"><h2>Hoja de Google</h2>${Store.cfg
     ? `<p class="sub">Conectada. Cada visita se envía sola a la hoja; los Excel se descargan desde ahí.</p><div class="row"><button class="btn small" data-sync="1">Sincronizar ahora</button><button class="btn small danger" data-desconectar="1">Desconectar</button></div>`
-    : `<p class="sub">Pega la dirección que te dio Google al publicar el puente y la clave del menú "Ventas NFC > Ver clave".</p>${inp('cfgUrl', 'Dirección del puente', 'url', 'placeholder="https://script.google.com/macros/s/…/exec"')}${inp('cfgClave', 'Clave', 'password', 'autocomplete="off"')}<button class="btn primary block" data-conectar="1">Conectar</button>`}
+    : `<p class="sub">Pega la dirección que te dio Google al publicar el puente y la clave del menú "LinkPoint > Ver clave" (en hojas antiguas, "Ventas NFC > Ver clave").</p>${inp('cfgUrl', 'Dirección del puente', 'url', 'placeholder="https://script.google.com/macros/s/…/exec"')}${inp('cfgClave', 'Clave', 'password', 'autocomplete="off"')}<button class="btn primary block" data-conectar="1">Conectar</button>`}
     ${Store.cfg ? '' : S.borrar ?`<p class="sub">Esto borra todas las visitas y los locales agregados de este navegador. No se puede deshacer.</p><div class="row"><button class="btn danger" data-borrar="si">Sí, borrar todo</button><button class="btn" data-borrar="no">Cancelar</button></div>` : `<button class="btn block danger" data-borrar="pedir">Borrar datos de prueba</button>`}</div>`;
 }
 

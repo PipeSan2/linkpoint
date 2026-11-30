@@ -1,11 +1,12 @@
-// Puente entre la app Ventas NFC y esta hoja de Google.
+// Puente entre la app LinkPoint (antes "Ventas NFC") y esta hoja de Google.
 // Se pega en Extensiones > Apps Script de la hoja y se publica como "Aplicación web".
 //
 // Cómo funciona: la app envía cada visita una sola vez y aquí se agrega como una fila en "Visitas".
 // Las pestañas Seguimiento, Rendición, Motivos y Casos se recalculan solas a partir de "Visitas".
 // La clave que pide cada envío vive en las "propiedades del script" (un almacén privado de Google),
 // nunca en este código, para que el archivo pueda estar en el repositorio sin exponer nada.
-// Lo mismo la clave de Google Maps: se pega desde el menú "Ventas NFC > Clave de Google".
+// Lo mismo la clave de Google Maps: se pega desde el menú "LinkPoint > Clave de Google". Es opcional:
+// sin clave, la app funciona igual y la nota y las reseñas se anotan a mano.
 
 const COLS = ['id','fecha','local','familia','tipo','direccion','resultado','motivo','volverFecha','volverHora','quien','notaGoogle','resenas','perfil','nfc','cantidad','precio','formato','nota','localId','encuesta1','encuesta2','encuesta3','nfcNota'];
 const COLS_LOCAL = ['id','n','fam','tipo','tipoN','dir','lat','lon'];
@@ -21,7 +22,7 @@ const ESCALON_MAX = 5;   // y no más de 5 veces las del local (o 150, si el loc
 
 /* ---------- menú dentro de la hoja ---------- */
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Ventas NFC')
+  SpreadsheetApp.getUi().createMenu('LinkPoint')
     .addItem('Preparar hoja', 'prepararHoja')
     .addItem('Recalcular pestañas', 'recalcular')
     .addItem('Ver clave', 'verClave')
@@ -152,7 +153,7 @@ function verClave() {
 
 /* ---------- lo que llama la app ---------- */
 function doGet() { // solo para comprobar en el navegador que la publicación quedó activa
-  return ContentService.createTextOutput('Ventas NFC: conexión activa.');
+  return ContentService.createTextOutput('LinkPoint: conexión activa.');
 }
 
 function doPost(e) {

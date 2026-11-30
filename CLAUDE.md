@@ -10,8 +10,13 @@ de comunas variadas, para un sondeo en terreno además de vender. Plan acordado 
 3. Hojas de ruta por pareja o integrante, según comuna.
 4. Estadísticas del sondeo (recibimiento y trato por tipo, familia, comuna, antigüedad).
 5. Análisis de valor NFC y variantes/tamaños por local, con reglas (falta la lista de variantes y precios).
-Pendiente de conversar con Bastián antes de la etapa 2: con 8 personas, `LIMITE_MES` (900 en total) se
-reparte entre todos, y la hoja y la facturación de Google son de él.
+**Decidido el 2026-11-30 (Felipe, con autorización de Bastián para seguir por su cuenta):** LinkPoint usa
+una **hoja propia de Felipe, sin clave de Google** (costo cero, sin tarjeta de nadie). Todo el grupo conecta
+su app a esa misma hoja (misma dirección y clave del puente); los resultados se comparten como lector.
+Sin clave, la ficha no ofrece "Traer datos de Google": se anota a mano con "Abrir en Google Maps". Si el
+grupo quiere el botón, alguien crea su propia clave y `LIMITE_MES` la protege. La hoja de Bastián ya no
+se usa. El menú del puente ahora se llama "LinkPoint" (antes "Ventas NFC"). El repo y GitHub Pages siguen
+en la cuenta de Bastián (`bastipanda`); independizarlos sería otro paso.
 "Horas de menos circulación" no viene de Google (su API no entrega horas punta): se anota a mano y/o se
 deduce de las visitas. "Años del local" tampoco viene de ninguna fuente: se pregunta en la visita.
 Lo de abajo describe la versión de un solo usuario y sigue vigente mientras no se cambie.
