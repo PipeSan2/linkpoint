@@ -172,7 +172,38 @@ datos reales, y si se cambian mal los datos quedan "huérfanos":
 
 ---
 
-## 8. Si algo sale mal
+## 8. La hoja y el puente
+
+Bastián te comparte la hoja como editor. Con eso puedes ver y editar la hoja, abrir el puente
+(**Extensiones > Apps Script**) y publicar versiones nuevas del puente. La primera vez que uses el menú
+"Ventas NFC", Google te pide autorizar el script con tu cuenta. Es normal: acepta.
+
+### Cambiar el puente
+1. Claude cambia `apps-script/Codigo.gs` en tu computador. Copia el archivo completo.
+2. En Apps Script, reemplaza todo el código por el nuevo y guarda (ícono del disquete).
+3. **Implementar > Gestionar implementaciones**, toca el lápiz, en "Versión" elige **Versión nueva**
+   y luego **Implementar**. La dirección del puente no cambia y la app sigue conectada.
+   **Control:** la app abre y la línea de arriba queda verde.
+
+Si en el paso 3 Google no te deja editar la implementación (porque la creó Bastián), crea una propia:
+**Implementar > Nueva implementación**, tipo "Aplicación web", ejecutar como "Yo", acceso "Cualquier
+usuario". Te da una dirección nueva que termina en `/exec`. Para cambiar la app a esa dirección:
+1. **Antes de nada**, revisa que la línea de arriba de la app diga "Conectada: todo está guardado".
+   Si dice "registros por enviar", espera a tener señal. **Desconectar borra lo que no se ha enviado.**
+2. Resumen > Desconectar. Pega la dirección nueva y la clave (menú de la hoja "Ventas NFC > Ver clave").
+
+Un cambio de puente se publica **antes** que el cambio de la app que lo usa. Al revés, la app le pide
+al puente algo que todavía no sabe hacer.
+
+### La clave de Google y el límite
+La consulta a Google Maps usa la cuenta de facturación de Bastián, con su tarjeta. El límite de 900
+consultas al mes (`LIMITE_MES` en `Codigo.gs`) existe para que eso nunca cueste plata: Google regala
+1.000 al mes. Subirlo puede generar cobros en su tarjeta, así que eso sí háblalo con él.
+"Ventas NFC > Consultas de Google usadas" te muestra cuántas van.
+
+---
+
+## 9. Si algo sale mal
 
 - **"rejected" o "failed to push" al publicar:** alguien subió algo antes que tú. Haz `git pull` y
   vuelve a intentar. Si aparece la palabra "conflict", pídele a Claude que lo resuelva y que te explique

@@ -102,9 +102,12 @@ Hay datos reales del primo en su teléfono y en la hoja. Estas piezas los sostie
    código y la pestaña "Guiones" de la hoja las buscan por ese nombre.
 5. **Nada de lo que trae Google se guarda** (ni en el teléfono ni en la hoja): lo prohíben sus condiciones.
 6. **Ninguna clave en el código.** El repositorio es público.
-7. **El puente no se actualiza con un push.** Un cambio en `Codigo.gs` solo vale cuando el dueño de la
-   hoja lo pega en Apps Script y publica una versión nueva. Si la app cambia y el puente no, puede fallar:
-   cambia primero el puente y después la app.
+7. **El puente no se actualiza con un push.** Un cambio en `Codigo.gs` solo vale cuando alguien lo pega
+   en Apps Script y publica una versión nueva (la hoja es de Bastián y está compartida con el primo
+   como editor; pasos en `COLABORAR.md`). Cambia primero el puente y después la app.
+   "Desconectar" en la app borra la cola de lo no enviado: antes de cambiar de dirección del puente,
+   confirmar que no queda nada por enviar.
+8. **`LIMITE_MES` protege la tarjeta de Bastián.** Subirlo puede generar cobros: se conversa con él.
 
 ## Decisiones tomadas (con su porqué)
 - **Un solo usuario, sin login.** La usa solo el primo; el grupo recibe los Excel.
