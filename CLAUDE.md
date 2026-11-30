@@ -17,6 +17,9 @@ Las 5 etapas quedaron hechas el 2026-11-30:
    sin cadenas, que no estén en otra ruta abierta), ordenados por vecino más cercano. Se guardan en la
    pestaña "Rutas" de la hoja (`COLS_RUTA`, acción `ruta` del puente, que reemplaza por id), así el grupo ve
    las rutas de todos. "Ver recorrido en Google Maps" usa los próximos 10 (Google acepta 9 paradas).
+   **Locales agregados a mano** (botón en Locales, Rutas y en cada ruta): para lo que no está en la lista
+   ni en Google Maps. Guardan `creador`, `equipo`, `comuna` y `fecha` (al final de `COLS_LOCAL`) y abren
+   la ficha para hacer el sondeo ahí mismo. Con "Usar mi ubicación" quedan con coordenadas y entran a rutas.
 4. **Estadísticas**: Resumen muestra, con filtro grupo/equipo/yo, "% receptivo" (recibimiento 4 o 5) y
    promedios por familia, tipo, comuna, años, rasgos, integrante, equipo y hora, y qué se vendió. El puente
    escribe lo mismo en la pestaña "Sondeo".

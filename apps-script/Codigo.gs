@@ -13,7 +13,8 @@ const COLS = ['id','fecha','local','familia','tipo','direccion','resultado','mot
   // LinkPoint (2026-11-30): quién registró y el sondeo
   'vendedor','equipo','comuna','trato','recibimiento','gente','antiguedad','horaTranquila','rasgos','version',
   'precioDispuesto']; // 2026-11-30: cuánto pagaría el local por el producto ($)
-const COLS_LOCAL = ['id','n','fam','tipo','tipoN','dir','lat','lon'];
+const COLS_LOCAL = ['id','n','fam','tipo','tipoN','dir','lat','lon',
+  'creador','equipo','comuna','fecha']; // 2026-11-30: quién agregó el local a mano
 const COLS_RUTA = ['id','fecha','equipo','creador','zona','nombre','locales','estado'];
 const COLS_GUION = ['clave','para qué sirve','texto'];
 const DIAS_CONTROL = 21;

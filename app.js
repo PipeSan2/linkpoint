@@ -99,7 +99,7 @@ const Store = {
       return remotos.concat(locales.filter(x => enCola.has(String(x.id)) && !ids.has(String(x.id))));
     };
     this.datos.visitas = une(j.visitas, this.datos.visitas, 'visita').sort((a, b) => (a.fecha + a.id).localeCompare(b.fecha + b.id));
-    this.datos.locales = une(j.locales.map(l => Object.assign(l, {lat: l.lat === '' ? null : +l.lat, lon: l.lon === '' ? null : +l.lon, manual: true})), this.datos.locales, 'local');
+    this.datos.locales = une(j.locales.map(l => Object.assign(l, {lat: l.lat === '' ? null : +l.lat, lon: l.lon === '' ? null : +l.lon, manual: true, zona: l.comuna || undefined})), this.datos.locales, 'local');
     if (j.rutas) { // las rutas se editan: lo que aún está en la cola manda sobre lo que dice la hoja
       const r = {}; j.rutas.forEach(x => r[x.id] = x);
       this.datos.pend.filter(p => p.accion === 'ruta').forEach(p => r[p.dato.id] = p.dato);
@@ -418,12 +418,19 @@ function vZonas() {
 }
 
 /* ---------- pantalla: agregar local ---------- */
+// Un local que no está en la lista ni en Google Maps se agrega a mano. Queda registrado quién lo agregó
+// (integrante, equipo, comuna y fecha) y se sube a la pestaña "Locales agregados" para todo el grupo.
 function vAgregar() {
-  return `<button class="back" data-tab="locales">‹ Volver a la lista</button><h1>Agregar local</h1>
+  return `<button class="back" data-cancelar-agregar="1">‹ Volver</button><h1>Agregar local</h1>
+  <p class="sub">Para un local que no aparece en la lista, en tu ruta ni en Google Maps. Después de guardarlo se abre su ficha para hacer el sondeo.</p>
+  ${YO.nombre ? `<div class="row between nowrap"><span class="sub">Lo agregas tú: <b>${esc(YO.nombre)}</b>${YO.equipo ? ' · ' + esc(YO.equipo) : ''}</span><button class="btn small ghost" data-yo="1">Cambiar</button></div>`
+    : '<p class="sub"><b>Primero escribe tu nombre y equipo</b> en Hoy: quedan registrados como quien agregó el local.</p>'}
   <div class="card">${inp('aNombre', 'Nombre del local', 'text')}${sel('aFam', 'Familia', Object.entries(FAM).filter(([k]) => k !== 'novisitar'))}
   ${inp('aTipo', 'Qué es exactamente (ej. barbería, dentista)', 'text')}${inp('aDir', 'Dirección', 'text', 'placeholder="ej. Manuel Montt 188"')}
-  <p class="sub">${S.pos ? 'Se guardará con tu ubicación actual.' : 'Si antes tocas "Usar mi ubicación" en la lista, queda guardado dónde está.'}</p>
-  <button class="btn primary block" data-guardar-local="1">Guardar local</button></div>`;
+  ${inp('aComuna', 'Comuna', 'text', 'list="comunas-a" placeholder="ej. Maipú" autocomplete="off"')}<datalist id="comunas-a">${COMUNAS.map(c => `<option value="${c}">`).join('')}</datalist>
+  <div class="row"><button class="btn small" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button></div>
+  <p class="sub">${S.pos ? 'Se guardará con tu ubicación actual: párate frente al local.' : 'Toca "Usar mi ubicación" frente al local para que quede en el mapa y entre a las rutas.'}</p>
+  <button class="btn primary block" data-guardar-local="1">Guardar y hacer el sondeo</button></div>`;
 }
 
 /* ---------- sondeo de la visita (etapa 2) ---------- */
@@ -504,6 +511,7 @@ function vFicha(l) {
   const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([l.n, l.dir, lugar].filter(Boolean).join(' '));
   let h = `<button class="back" data-volver="1">‹ Volver${S.rutaId ? ' a la ruta' : S.tab === 'hoy' ? ' a Hoy' : ' a la lista'}</button><h1>${esc(l.n)}</h1><p class="sub">${esc(l.tipoN)} · ${FAM[l.fam]}${l.dir ? ' · ' + esc(l.dir) : ''}</p>
   <div class="row">${i.ult ? chip(EST[i.ult.resultado]) : chip(['Sin visitar','c-idle'])}<a href="${mapa}" target="_blank" rel="noopener">Abrir en Google Maps</a></div>
+  ${l.manual && l.creador ? `<p class="sub">Agregado a mano por <b>${esc(l.creador)}</b>${l.equipo ? ' (' + esc(l.equipo) + ')' : ''}${l.fecha ? ' el ' + fechaCorta(l.fecha) : ''}.</p>` : ''}
   <div class="card"><div class="label">Lo que ves hoy en Google Maps</div>
     <div class="row">${inp('nota', 'Nota (estrellas)', 'number', 'step="0.1" min="1" max="5" inputmode="decimal" placeholder="4.3"')}${inp('resenas', 'Cantidad de reseñas', 'number', 'min="0" inputmode="numeric" placeholder="23"')}</div>
     ${sel('perfil', '¿Aparece en Google Maps?', [['', 'No revisé'], ['sí', 'Sí'], ['no', 'No aparece']])}${chk('nfc', 'Ya tiene una tarjeta NFC de reseñas')}
@@ -603,6 +611,7 @@ function vRutas() {
     <label class="f">Rubro<select id="r-fam">${fams.map(([k, t]) => `<option value="${k}" ${k === S.rFam ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
     <div class="row"><button class="btn small" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button></div>
     <button class="btn primary block" data-armar="1">Armar ruta</button></div>
+  <button class="btn block" data-agregar="1">Agregar un local que no está en la lista</button>
   <div class="label">Rutas del grupo</div>${otras.map(rutaItem).join('') || '<p class="sub">Nadie más tiene rutas abiertas.</p>'}
   ${Store.cfg ? '' : '<p class="sub">Para ver las rutas del resto del grupo, conecta la hoja de Google en Resumen.</p>'}`;
 }
@@ -618,6 +627,7 @@ function vRuta(r) {
   <div class="stack">${ids.map((id, k) => { const l = LOC[id]; if (!l) return ''; const i = IDX[id] || {};
     return `<button class="item con-av" data-abrir="${l.id}"><span class="av" aria-hidden="true" style="--h:${TONO[l.fam] ?? 190}">${k + 1}</span><span class="cuerpo"><span class="row between"><strong>${esc(l.n)}</strong>${i.ult ? chip(EST[i.ult.resultado]) : ''}</span>
       <span class="sub">${esc(l.tipoN)}${l.dir ? ' · ' + esc(l.dir) : ''}</span></span></button>`; }).join('')}</div>
+  <button class="btn block" data-agregar="1">¿Un local que no está? Agrégalo y haz el sondeo</button>
   ${r.equipo === YO.equipo ? `<button class="btn block danger" data-cerrar-ruta="${esc(r.id)}">Cerrar ruta (libera los locales que faltan)</button>` : ''}`;
 }
 
@@ -795,7 +805,7 @@ document.addEventListener('click', e => {
   if (d.volver) return volver();
   if (d.escala) { const [f, n] = d.escala.split(':'); S.b[f] = S.b[f] === n ? '' : n; return render(); }
   if (d.rasgo) { const r = new Set(String(S.b.rasgos || '').split(', ').filter(Boolean)); r.has(d.rasgo) ? r.delete(d.rasgo) : r.add(d.rasgo); S.b.rasgos = RASGOS.filter(t => r.has(t)).join(', '); return render(); }
-  if (d.yo) { editarYo(); S.tab = 'hoy'; S.localId = null; return render(); }
+  if (d.yo) { editarYo(); S.tab = 'hoy'; S.localId = null; S.agregando = false; S.rutaId = null; return render(); }
   if (d.guardarYo) {
     const n = (S.b.yoNombre || '').trim(); if (!n) return toast('Falta tu nombre.');
     YO = {nombre: n, equipo: (S.b.yoEquipo || '').trim() || n, comuna: (S.b.yoComuna || '').trim()};
@@ -824,12 +834,18 @@ document.addEventListener('click', e => {
     render(); return toast('Lista quitada de este teléfono.');
   }
   if (d.mas) { S.limite += 40; $('#lista').innerHTML = listaHTML(); return; }
-  if (d.agregar) { S.agregando = true; S.b = {aNombre: S.q, aFam: 'tiendas', aTipo: '', aDir: ''}; render(); return window.scrollTo(0, 0); }
+  if (d.agregar) {
+    const comuna = ZONA !== ZONA_ORIGINAL && !/^Cerca/.test(ZONA) ? ZONA : YO.comuna;
+    S.agregando = true; S.localId = null; S.b = {aNombre: S.tab === 'locales' ? S.q : '', aFam: 'tiendas', aTipo: '', aDir: '', aComuna: comuna || ''}; render(); return window.scrollTo(0, 0);
+  }
+  if (d.cancelarAgregar) { S.agregando = false; render(); return window.scrollTo(0, 0); }
   if (d.guardarLocal) {
     const n = (S.b.aNombre || '').trim(); if (!n) return toast('Falta el nombre del local.');
-    const tipo = (S.b.aTipo || '').trim() || FAM[S.b.aFam];
-    const l = {id: 'man-' + Date.now(), n, fam: S.b.aFam, tipo: tipo.toLowerCase(), tipoN: tipo, dir: (S.b.aDir || '').trim(), lat: S.pos ? S.pos.lat : null, lon: S.pos ? S.pos.lon : null, manual: true};
-    Store.agregarLocal(l); toast('Local agregado.'); return abrir(l.id);
+    if (!YO.nombre) { toast('Primero escribe tu nombre y equipo.'); return ir('hoy'); }
+    const tipo = (S.b.aTipo || '').trim() || FAM[S.b.aFam], comuna = (S.b.aComuna || '').trim();
+    const l = {id: 'man-' + Date.now(), n, fam: S.b.aFam, tipo: tipo.toLowerCase(), tipoN: tipo, dir: (S.b.aDir || '').trim(), lat: S.pos ? S.pos.lat : null, lon: S.pos ? S.pos.lon : null, manual: true,
+      creador: YO.nombre, equipo: YO.equipo, comuna, fecha: hoy(), zona: comuna}; // zona = comuna: la usan el sondeo y "Abrir en Google Maps"
+    Store.agregarLocal(l); toast('Local agregado. Haz el sondeo aquí.'); return abrir(l.id);
   }
   if (d.ubicar) {
     if (!navigator.geolocation) return toast('Este navegador no entrega ubicación. Busca por nombre o calle.');
