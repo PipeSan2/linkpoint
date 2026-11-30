@@ -9,7 +9,8 @@ Las 5 etapas quedaron hechas el 2026-11-30:
    se pide al abrir. Cada visita suma al final de `COLS`: `vendedor` (quien registra; distinta de `quien`,
    que es "por quién preguntar"), `equipo`, `comuna`, `trato` y `recibimiento` (1-5, obligatorios salvo en
    controles), `gente` (Vacío/Poca/Media/Lleno al llegar), `antiguedad` (años), `horaTranquila` (según el
-   local), `rasgos` (mesas, mesón, recepción, de paso, frecuentes, redes, atiende el dueño) y `version`.
+   local), `rasgos` (mesas, mesón, recepción, de paso, frecuentes, redes, atiende el dueño), `version` y
+   `precioDispuesto` ($ que el local pagaría; opcional; se resume con promedio y mediana en Resumen y Sondeo).
    Años, hora tranquila y rasgos se arrastran a la siguiente visita del mismo local.
    "Horas con menos circulación" sale de cruzar la hora de cada visita con `gente`, más lo que diga el local.
 3. **Rutas** (pestaña nueva): se arma sola con los N locales más cercanos libres de la zona (sin visitar,

@@ -11,7 +11,8 @@
 // Se lee por posición: nunca reordenar ni renombrar. Una columna nueva va AL FINAL (y con el mismo nombre en app.js).
 const COLS = ['id','fecha','local','familia','tipo','direccion','resultado','motivo','volverFecha','volverHora','quien','notaGoogle','resenas','perfil','nfc','cantidad','precio','formato','nota','localId','encuesta1','encuesta2','encuesta3','nfcNota',
   // LinkPoint (2026-11-30): quién registró y el sondeo
-  'vendedor','equipo','comuna','trato','recibimiento','gente','antiguedad','horaTranquila','rasgos','version'];
+  'vendedor','equipo','comuna','trato','recibimiento','gente','antiguedad','horaTranquila','rasgos','version',
+  'precioDispuesto']; // 2026-11-30: cuánto pagaría el local por el producto ($)
 const COLS_LOCAL = ['id','n','fam','tipo','tipoN','dir','lat','lon'];
 const COLS_RUTA = ['id','fecha','equipo','creador','zona','nombre','locales','estado'];
 const COLS_GUION = ['clave','para qué sirve','texto'];
@@ -328,7 +329,8 @@ function recalcular() {
   const anios = function (v) { const a = Number(v.antiguedad); return v.antiguedad === '' || isNaN(a) ? 'Sin dato' : a < 2 ? 'Menos de 2 años' : a < 5 ? '2 a 4 años' : a < 10 ? '5 a 9 años' : '10 años o más'; };
   const bloque = function (v) { const h = Number(String(v.fecha).slice(11, 13)); return isNaN(h) ? '' : h < 12 ? 'Mañana (9 a 12)' : h < 15 ? 'Mediodía (12 a 15)' : h < 18 ? 'Tarde (15 a 18)' : 'Noche (después de las 18)'; };
   const GENTE = ['Vacío', 'Poca gente', 'Media', 'Lleno'];
-  const filasSondeo = [['Agrupado por', 'Grupo', 'Visitas', '% receptivo', 'Recibimiento (1-5)', 'Trato (1-5)', 'Ventas', 'Gente (1 vacío - 4 lleno)']];
+  const filasSondeo = [['Agrupado por', 'Grupo', 'Visitas', '% receptivo', 'Recibimiento (1-5)', 'Trato (1-5)', 'Ventas', 'Gente (1 vacío - 4 lleno)', 'Pagaría (promedio $)', 'Pagaría (mediana $)', 'Respuestas de precio']];
+  const mediana = function (a) { const s = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(s.length / 2); return !s.length ? '' : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
   const grupos = [['Familia', function (v) { return [v.familia]; }], ['Tipo exacto', function (v) { return [v.tipo]; }],
     ['Comuna', function (v) { return [v.comuna || 'Sin comuna']; }], ['Años del local', function (v) { return [anios(v)]; }],
     ['Cómo es el local', function (v) { return String(v.rasgos || '').split(', ').filter(String); }],
@@ -340,8 +342,9 @@ function recalcular() {
     S.forEach(function (v) {
       gr[1](v).forEach(function (k) {
         if (!k) return;
-        const x = g[k] || (g[k] = {n: 0, rec: [], tra: [], gen: [], ven: 0});
+        const x = g[k] || (g[k] = {n: 0, rec: [], tra: [], gen: [], ven: 0, pre: []});
         x.n++;
+        if (Number(v.precioDispuesto) > 0) x.pre.push(Number(v.precioDispuesto));
         if (Number(v.recibimiento)) x.rec.push(Number(v.recibimiento));
         if (Number(v.trato)) x.tra.push(Number(v.trato));
         if (GENTE.indexOf(v.gente) >= 0) x.gen.push(GENTE.indexOf(v.gente) + 1);
@@ -352,12 +355,13 @@ function recalcular() {
     Object.keys(g).sort(function (a, b) { return g[b].n - g[a].n; }).forEach(function (k) {
       const x = g[k];
       filasSondeo.push([gr[0], k, x.n, x.rec.length ? Math.round(x.rec.filter(function (r) { return r >= 4; }).length / x.rec.length * 100) + '%' : '',
-        r1(prom(x.rec)), r1(prom(x.tra)), x.ven, r1(prom(x.gen))]);
+        r1(prom(x.rec)), r1(prom(x.tra)), x.ven, r1(prom(x.gen)),
+        x.pre.length ? Math.round(prom(x.pre)) : '', x.pre.length ? Math.round(mediana(x.pre)) : '', x.pre.length]);
     });
   });
   const vend = {};
   S.forEach(function (v) { if (v.resultado === 'vendido') { const k = (v.formato || '–') + ' · ' + (v.version || '–'); vend[k] = (vend[k] || 0) + (Number(v.cantidad) || 1); } });
-  Object.keys(vend).forEach(function (k) { filasSondeo.push(['Vendido (formato · versión)', k, '', '', '', '', vend[k], '']); });
+  Object.keys(vend).forEach(function (k) { filasSondeo.push(['Vendido (formato · versión)', k, '', '', '', '', vend[k], '', '', '', '']); });
   escribir_('Sondeo', filasSondeo);
 
   // Casos: reseñas antes y después de cada venta

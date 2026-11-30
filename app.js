@@ -435,6 +435,7 @@ function sondeoHTML() {
     ${escalaHTML('recibimiento', '¿Cómo recibió el producto?')}
     <div class="row">${sel('gente', '¿Cuánta gente había?', [['', '–']].concat(GENTE))}${inp('antiguedad', 'Años del local', 'number', 'min="0" max="150" inputmode="numeric" placeholder="ej. 8"')}</div>
     ${sel('horaTranquila', '¿A qué hora hay menos gente? (según el local)', [['', 'No lo pregunté']].concat(HORAS))}
+    ${inp('precioDispuesto', '¿Cuánto estaría dispuesto a pagar por el producto? ($)', 'number', 'min="0" inputmode="numeric" placeholder="ej. 15000 (vacío si no quiso decir)"')}
     <div class="label">Cómo es el local</div><div class="opts">${RASGOS.map(t => `<button class="opt" aria-pressed="${r.has(t)}" data-rasgo="${esc(t)}">${t}</button>`).join('')}</div></div>`;
 }
 
@@ -652,6 +653,19 @@ function tablaSondeo(titulo, filas, max) {
   return `<div class="card"><h2>${titulo}</h2>${filas.length ? `<table><thead><tr><th></th><th class="n">Visitas</th><th class="n">% receptivo</th><th class="n">Recib.</th><th class="n">Trato</th><th class="n">Ventas</th></tr></thead><tbody>${filas.map(f =>
     `<tr><td>${esc(f.k)}</td><td class="n">${f.n}</td><td class="n">${f.pct == null ? '–' : f.pct + '%'}</td><td class="n">${num1(f.rec)}</td><td class="n">${num1(f.tra)}</td><td class="n">${f.ven}</td></tr>`).join('')}</tbody></table>` : '<p class="sub">Sin datos todavía.</p>'}</div>`;
 }
+// Cuánto pagarían: promedio y mediana (la mediana no se deja llevar por una respuesta muy alta o muy baja)
+const pesos = n => '$' + Math.round(n).toLocaleString('es-CL');
+function mediana(a) { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+function precioHTML(V) {
+  const conPrecio = V.filter(v => +v.precioDispuesto > 0);
+  if (!conPrecio.length) return '<div class="card"><h2>Cuánto pagarían</h2><p class="sub">Se llena con "¿Cuánto estaría dispuesto a pagar?" del sondeo.</p></div>';
+  const fila = (k, a) => `<tr><td>${esc(k)}</td><td class="n">${a.length}</td><td class="n">${pesos(prom(a))}</td><td class="n">${pesos(mediana(a))}</td><td class="n">${pesos(Math.min(...a))} a ${pesos(Math.max(...a))}</td></tr>`;
+  const g = {}; conPrecio.forEach(v => (g[v.familia] = g[v.familia] || []).push(+v.precioDispuesto));
+  const todos = conPrecio.map(v => +v.precioDispuesto);
+  return `<div class="card"><h2>Cuánto pagarían</h2><table><thead><tr><th></th><th class="n">Resp.</th><th class="n">Promedio</th><th class="n">Mediana</th><th class="n">Rango</th></tr></thead><tbody>
+    ${fila('Todos', todos)}${Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([k, a]) => fila(k, a)).join('')}</tbody></table>
+    <p class="sub">La mediana es el valor del medio: sirve más que el promedio si alguien dijo un precio muy alto o muy bajo.</p></div>`;
+}
 function vSondeo(V) {
   V = V.filter(v => v.resultado !== 'control');
   const porTipo = agrupar(V, v => v.tipo), foco = porTipo.filter(f => f.n >= 3 && f.pct != null).sort((a, b) => b.pct - a.pct || b.n - a.n).slice(0, 3);
@@ -670,6 +684,7 @@ function vSondeo(V) {
   <div class="card"><h2>Horas con menos gente</h2>${horas.length ? `<table><thead><tr><th>Bloque</th><th class="n">Visitas</th><th>Gente (promedio)</th></tr></thead><tbody>${horas.map(([b, p, n]) => `<tr><td>${esc(b)}</td><td class="n">${n}</td><td>${GENTE[Math.round(p) - 1]}</td></tr>`).join('')}</tbody></table>`
     : '<p class="sub">Se llena con "¿Cuánta gente había?" de cada visita.</p>'}
     ${Object.keys(resp).length ? `<p class="sub">Lo que dijeron los locales: ${Object.entries(resp).sort((a, b) => b[1] - a[1]).map(([k, n]) => esc(k) + ' (' + n + ')').join(', ')}.</p>` : ''}</div>
+  ${precioHTML(V)}
   <div class="card"><h2>Qué se vendió</h2>${Object.keys(vendidas).length ? Object.entries(vendidas).map(([k, n]) => `<div class="row between"><span>${esc(k)}</span><b>${n}</b></div>`).join('') : '<p class="sub">Aparece con la primera venta.</p>'}</div>`;
 }
 
@@ -713,7 +728,7 @@ function abrir(id) {
   const i = IDX[id] || {};
   S.localId = id; S.paso = null; S.agregando = false; S.diag = false;
   S.b = {nota: i.nota ?? '', resenas: i.resenas ?? '', perfil: i.perfil || '', nfc: !!i.nfc, nfcNota: i.nfcNota || '', enc1: ENC1[0], enc2: ENC2[0], enc3: '', cantidad: 1, precio: '', formato: '', version: '', volverFecha: masDias(1), volverHora: '16:00', quien: '', notaTxt: '', motivo: '',
-    trato: '', recibimiento: '', gente: '', antiguedad: i.antiguedad || '', horaTranquila: i.horaTranquila || '', rasgos: i.rasgos || ''};
+    trato: '', recibimiento: '', gente: '', precioDispuesto: '', antiguedad: i.antiguedad || '', horaTranquila: i.horaTranquila || '', rasgos: i.rasgos || ''};
   render(); window.scrollTo(0, 0);
 }
 
@@ -741,7 +756,8 @@ function guardarVisita(resultado) {
     vendedor: YO.nombre, equipo: YO.equipo, comuna: comunaDe(l),
     trato: sondeo ? b.trato : '', recibimiento: sondeo ? b.recibimiento : '', gente: sondeo ? b.gente : '',
     antiguedad: b.antiguedad, horaTranquila: b.horaTranquila, rasgos: b.rasgos,
-    version: resultado === 'vendido' ? b.version : ''
+    version: resultado === 'vendido' ? b.version : '',
+    precioDispuesto: sondeo ? String(b.precioDispuesto || '').replace(/\D/g, '') : '' // 2026-11-30: lo que el local pagaría
   });
   toast({vendido: 'Venta guardada. Control agendado para ' + DIAS_CONTROL + ' días más.', volver: 'Agendado. Aparecerá en Hoy ese día.', no: 'Guardado. El motivo se suma al resumen.', perfil: 'Seguimiento guardado.', control: 'Control guardado.'}[resultado]);
   if (S.rutaId) return volver(); // si venía de una ruta, sigue con el próximo local de la ruta
@@ -754,7 +770,7 @@ const comunaDe = l => (l.zona && !/^Cerca/.test(l.zona) ? l.zona : '') || YO.com
 
 function descargarCSV() {
   const cols = ['fecha', 'local', 'familia', 'tipo', 'direccion', 'resultado', 'motivo', 'volverFecha', 'volverHora', 'quien', 'notaGoogle', 'resenas', 'perfil', 'nfc', 'cantidad', 'precio', 'formato', 'nota', 'localId', 'encuesta1', 'encuesta2', 'encuesta3', 'nfcNota',
-    'vendedor', 'equipo', 'comuna', 'trato', 'recibimiento', 'gente', 'antiguedad', 'horaTranquila', 'rasgos', 'version'];
+    'vendedor', 'equipo', 'comuna', 'trato', 'recibimiento', 'gente', 'antiguedad', 'horaTranquila', 'rasgos', 'version', 'precioDispuesto'];
   const celda = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   // ";" como separador y una marca inicial (BOM) para que Excel en español lo abra bien con tildes
   const txt = '﻿' + [cols.join(';')].concat(Store.datos.visitas.map(v => cols.map(c => celda(v[c])).join(';'))).join('\r\n');
