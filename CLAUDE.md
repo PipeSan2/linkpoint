@@ -32,8 +32,10 @@ una **hoja propia de Felipe, sin clave de Google** (costo cero, sin tarjeta de n
 su app a esa misma hoja (misma dirección y clave del puente); los resultados se comparten como lector.
 Sin clave, la ficha no ofrece "Traer datos de Google": se anota a mano con "Abrir en Google Maps". Si el
 grupo quiere el botón, alguien crea su propia clave y `LIMITE_MES` la protege. La hoja de Bastián ya no
-se usa. El menú del puente ahora se llama "LinkPoint" (antes "Ventas NFC"). El repo y GitHub Pages siguen
-en la cuenta de Bastián (`bastipanda`); independizarlos sería otro paso.
+se usa. El menú del puente ahora se llama "LinkPoint" (antes "Ventas NFC"). Desde el 2026-11-30 LinkPoint
+vive en el repositorio de Felipe, `PipeSan2/linkpoint` (https://pipesan2.github.io/linkpoint/), separado
+del de Bastián (`bastipanda/ruta-notas`), que quedó como él lo tenía. Nunca subir nada al de Bastián:
+en la copia local su repositorio es el remoto `primo` y el de Felipe es `origin`.
 "Horas de menos circulación" no viene de Google (su API no entrega horas punta): se anota a mano y/o se
 deduce de las visitas. "Años del local" tampoco viene de ninguna fuente: se pregunta en la visita.
 Lo de abajo describe la versión de un solo usuario y sigue vigente mientras no se cambie.
@@ -228,10 +230,10 @@ Para cambiar de sector: editar las coordenadas en `datos/consulta-osm.txt`, volv
 `node herramientas/preparar-locales.js`.
 
 ## Cómo publicar
-- Repositorio público en GitHub: `bastipanda/ruta-notas` (nombre neutro a propósito; la carpeta local
-  sigue siendo `ventas-nfc`). Es público porque GitHub Pages gratis lo exige.
-- La app se sirve con GitHub Pages desde la rama `main`: https://bastipanda.github.io/ruta-notas/
-- Publicar un cambio = commit + `git push` (con el OK de Bastián). GitHub tarda uno o dos minutos en
+- Repositorio público en GitHub: `PipeSan2/linkpoint` (cuenta de Felipe; la carpeta local es
+  `C:\Users\felip\ruta-notas`). Es público porque GitHub Pages gratis lo exige.
+- La app se sirve con GitHub Pages desde la rama `main`: https://pipesan2.github.io/linkpoint/
+- Publicar un cambio = commit + `git push origin main` (con el OK de Felipe). GitHub tarda uno o dos minutos en
   actualizar la página. En el teléfono puede hacer falta recargar para ver la versión nueva.
 - Al cambiar `app.js`, `estilos.css`, `guiones.js` o `datos/locales.js`, subir el número `?v=` de ese
   archivo en `index.html`. Sin eso el teléfono puede seguir mostrando la copia antigua que tiene guardada.

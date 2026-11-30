@@ -1,5 +1,8 @@
 # Bienvenida al proyecto (para Claude Code)
 
+> **Nota (2026-11-30):** esta guía es de la versión original de Bastián (`bastipanda/ruta-notas`).
+> LinkPoint ya se separó y vive en `PipeSan2/linkpoint`; para trabajar en LinkPoint, manda `CLAUDE.md`.
+
 **Si eres el primo de Bastián:** instala la app de escritorio de Claude (https://claude.com/download),
 entra a la pestaña **Code**, elige cualquier carpeta (por ejemplo, Documentos) y pégale esto:
 
