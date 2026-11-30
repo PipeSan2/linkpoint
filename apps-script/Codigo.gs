@@ -8,8 +8,12 @@
 // Lo mismo la clave de Google Maps: se pega desde el menú "LinkPoint > Clave de Google". Es opcional:
 // sin clave, la app funciona igual y la nota y las reseñas se anotan a mano.
 
-const COLS = ['id','fecha','local','familia','tipo','direccion','resultado','motivo','volverFecha','volverHora','quien','notaGoogle','resenas','perfil','nfc','cantidad','precio','formato','nota','localId','encuesta1','encuesta2','encuesta3','nfcNota'];
+// Se lee por posición: nunca reordenar ni renombrar. Una columna nueva va AL FINAL (y con el mismo nombre en app.js).
+const COLS = ['id','fecha','local','familia','tipo','direccion','resultado','motivo','volverFecha','volverHora','quien','notaGoogle','resenas','perfil','nfc','cantidad','precio','formato','nota','localId','encuesta1','encuesta2','encuesta3','nfcNota',
+  // LinkPoint (2026-11-30): quién registró y el sondeo
+  'vendedor','equipo','comuna','trato','recibimiento','gente','antiguedad','horaTranquila','rasgos','version'];
 const COLS_LOCAL = ['id','n','fam','tipo','tipoN','dir','lat','lon'];
+const COLS_RUTA = ['id','fecha','equipo','creador','zona','nombre','locales','estado'];
 const COLS_GUION = ['clave','para qué sirve','texto'];
 const DIAS_CONTROL = 21;
 // Google regala 1.000 consultas al mes de cada tipo. Este puente se detiene antes, para que nunca se cobre.
@@ -139,11 +143,12 @@ function prepararHoja() {
   encabezados_(hoja_('Visitas', COLS), COLS); // si la versión nueva trae columnas extra, las agrega al final
   hoja_('Locales agregados', COLS_LOCAL);
   hoja_('Guiones', COLS_GUION);
-  ['Seguimiento', 'Rendición', 'Motivos', 'Casos', 'Encuesta'].forEach(function (n) { hoja_(n); });
+  hoja_('Rutas', COLS_RUTA);
+  ['Sondeo', 'Seguimiento', 'Rendición', 'Motivos', 'Casos', 'Encuesta'].forEach(function (n) { hoja_(n); });
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('CLAVE')) p.setProperty('CLAVE', Utilities.getUuid().replace(/-/g, '').slice(0, 16));
   recalcular();
-  verClave();
+  try { verClave(); } catch (e) { /* desde el editor de Apps Script no hay ventana: la clave se ve con el menú */ }
 }
 
 function verClave() {
@@ -165,11 +170,13 @@ function doPost(e) {
   if (d.accion === 'ping') return json_({ok: true});
   if (d.accion === 'google') return json_(google_(d));
   if (d.accion === 'todo') return json_({ok: true, google: {activo: !!PropertiesService.getScriptProperties().getProperty('GOOGLE_KEY'), quedan: quedan_()}, visitas: leer_('Visitas', COLS), locales: leer_('Locales agregados', COLS_LOCAL),
+    rutas: leer_('Rutas', COLS_RUTA),
     guiones: leer_('Guiones', COLS_GUION).map(function (g) { return {clave: g.clave, texto: g.texto}; })});
-  if (d.accion === 'guiones') { // la app deja los textos base solo si la pestaña está vacía; después manda lo que se edite aquí
+  if (d.accion === 'guiones') { // agrega solo los textos que la pestaña aún no tiene; lo ya editado aquí no se toca
     const g = hoja_('Guiones', COLS_GUION);
-    if (g.getLastRow() < 2 && d.lista && d.lista.length)
-      g.getRange(2, 1, d.lista.length, 3).setValues(d.lista.map(function (f) { return [texto_(f[0]), texto_(f[1]), texto_(f[2])]; }));
+    const hay = {}; leer_('Guiones', COLS_GUION).forEach(function (x) { hay[x.clave] = 1; });
+    const nuevos = (d.lista || []).filter(function (f) { return !hay[f[0]]; });
+    if (nuevos.length) g.getRange(g.getLastRow() + 1, 1, nuevos.length, 3).setValues(nuevos.map(function (f) { return [texto_(f[0]), texto_(f[1]), texto_(f[2])]; }));
     return json_({ok: true});
   }
 
@@ -178,6 +185,7 @@ function doPost(e) {
   try {
     if (d.accion === 'visita') { agregar_('Visitas', COLS, d.dato); recalcular(); }
     else if (d.accion === 'local') agregar_('Locales agregados', COLS_LOCAL, d.dato);
+    else if (d.accion === 'ruta') reemplazar_('Rutas', COLS_RUTA, d.dato);
     else return json_({ok: false, error: 'accion'});
   } finally { candado.releaseLock(); }
   return json_({ok: true});
@@ -191,6 +199,7 @@ function hoja_(nombre, encabezados) {
   let h = ss.getSheetByName(nombre);
   if (!h) h = ss.insertSheet(nombre);
   if (encabezados && h.getLastRow() === 0) {
+    if (h.getMaxColumns() < encabezados.length) h.insertColumnsAfter(h.getMaxColumns(), encabezados.length - h.getMaxColumns());
     // Todo como texto: así Google no convierte fechas ni números por su cuenta y vuelve tal cual a la app.
     h.getRange(1, 1, h.getMaxRows(), encabezados.length).setNumberFormat('@');
     h.appendRow(encabezados);
@@ -215,6 +224,7 @@ function texto_(v) { // un texto que parte con = + - @ se guardaría como fórmu
 
 function agregar_(nombre, cols, dato) {
   const h = hoja_(nombre, cols), id = String(dato.id), n = h.getLastRow();
+  encabezados_(h, cols); // si el puente trae columnas nuevas, aparecen al final antes de escribir la fila
   if (n > 1) { // si la app reintenta un envío, no se duplica la fila
     const ids = h.getRange(2, 1, n - 1, 1).getDisplayValues();
     for (let i = 0; i < ids.length; i++) if (ids[i][0] === id) return;
@@ -222,11 +232,22 @@ function agregar_(nombre, cols, dato) {
   h.appendRow(cols.map(function (c) { return texto_(dato[c]); }));
 }
 
+function reemplazar_(nombre, cols, dato) { // como agregar_, pero si el id ya existe reemplaza esa fila (ej. una ruta que se cierra)
+  const h = hoja_(nombre, cols), id = String(dato.id), n = h.getLastRow(), fila = cols.map(function (c) { return texto_(dato[c]); });
+  if (n > 1) {
+    const ids = h.getRange(2, 1, n - 1, 1).getDisplayValues();
+    for (let i = 0; i < ids.length; i++) if (ids[i][0] === id) { h.getRange(i + 2, 1, 1, cols.length).setValues([fila]); return; }
+  }
+  h.appendRow(fila);
+}
+
 function leer_(nombre, cols) {
   const h = SpreadsheetApp.getActive().getSheetByName(nombre);
   if (!h || h.getLastRow() < 2) return [];
-  return h.getRange(2, 1, h.getLastRow() - 1, cols.length).getDisplayValues().map(function (f) {
-    const o = {}; cols.forEach(function (c, i) { o[c] = f[i]; }); return o;
+  // una hoja antigua puede tener menos columnas que la lista actual: lo que falta vuelve vacío
+  const ancho = Math.min(cols.length, h.getMaxColumns());
+  return h.getRange(2, 1, h.getLastRow() - 1, ancho).getDisplayValues().map(function (f) {
+    const o = {}; cols.forEach(function (c, i) { o[c] = i < ancho ? f[i] : ''; }); return o;
   });
 }
 
@@ -300,6 +321,44 @@ function recalcular() {
   const contar = function (titulo, o) { return Object.keys(o).sort(function (a, b) { return o[b] - o[a]; }).map(function (k) { return [titulo, k, o[k]]; }); };
   escribir_('Encuesta', [['Pregunta', 'Respuesta', 'Veces o local']]
     .concat(contar('1. ¿Cómo llegan hoy sus clientes nuevos?', p1), contar('2. ¿Ha pedido reseñas alguna vez?', p2), abiertas));
+
+  // Sondeo (LinkPoint): recibimiento y trato por familia, tipo, comuna, antigüedad, rasgos, integrante,
+  // equipo y hora. "% receptivo" = recibió el producto con 4 o 5. Es lo mismo que muestra la app en Resumen.
+  const S = V.filter(function (v) { return v.resultado !== 'control'; });
+  const anios = function (v) { const a = Number(v.antiguedad); return v.antiguedad === '' || isNaN(a) ? 'Sin dato' : a < 2 ? 'Menos de 2 años' : a < 5 ? '2 a 4 años' : a < 10 ? '5 a 9 años' : '10 años o más'; };
+  const bloque = function (v) { const h = Number(String(v.fecha).slice(11, 13)); return isNaN(h) ? '' : h < 12 ? 'Mañana (9 a 12)' : h < 15 ? 'Mediodía (12 a 15)' : h < 18 ? 'Tarde (15 a 18)' : 'Noche (después de las 18)'; };
+  const GENTE = ['Vacío', 'Poca gente', 'Media', 'Lleno'];
+  const filasSondeo = [['Agrupado por', 'Grupo', 'Visitas', '% receptivo', 'Recibimiento (1-5)', 'Trato (1-5)', 'Ventas', 'Gente (1 vacío - 4 lleno)']];
+  const grupos = [['Familia', function (v) { return [v.familia]; }], ['Tipo exacto', function (v) { return [v.tipo]; }],
+    ['Comuna', function (v) { return [v.comuna || 'Sin comuna']; }], ['Años del local', function (v) { return [anios(v)]; }],
+    ['Cómo es el local', function (v) { return String(v.rasgos || '').split(', ').filter(String); }],
+    ['Integrante', function (v) { return [v.vendedor || 'Sin nombre']; }], ['Equipo', function (v) { return [v.equipo || 'Sin equipo']; }],
+    ['Hora de la visita', function (v) { return [bloque(v)]; }]];
+  const r1 = function (x) { return x === '' ? '' : Math.round(x * 10) / 10; };
+  grupos.forEach(function (gr) {
+    const g = {};
+    S.forEach(function (v) {
+      gr[1](v).forEach(function (k) {
+        if (!k) return;
+        const x = g[k] || (g[k] = {n: 0, rec: [], tra: [], gen: [], ven: 0});
+        x.n++;
+        if (Number(v.recibimiento)) x.rec.push(Number(v.recibimiento));
+        if (Number(v.trato)) x.tra.push(Number(v.trato));
+        if (GENTE.indexOf(v.gente) >= 0) x.gen.push(GENTE.indexOf(v.gente) + 1);
+        if (v.resultado === 'vendido') x.ven++;
+      });
+    });
+    const prom = function (a) { return a.length ? a.reduce(function (s, y) { return s + y; }, 0) / a.length : ''; };
+    Object.keys(g).sort(function (a, b) { return g[b].n - g[a].n; }).forEach(function (k) {
+      const x = g[k];
+      filasSondeo.push([gr[0], k, x.n, x.rec.length ? Math.round(x.rec.filter(function (r) { return r >= 4; }).length / x.rec.length * 100) + '%' : '',
+        r1(prom(x.rec)), r1(prom(x.tra)), x.ven, r1(prom(x.gen))]);
+    });
+  });
+  const vend = {};
+  S.forEach(function (v) { if (v.resultado === 'vendido') { const k = (v.formato || '–') + ' · ' + (v.version || '–'); vend[k] = (vend[k] || 0) + (Number(v.cantidad) || 1); } });
+  Object.keys(vend).forEach(function (k) { filasSondeo.push(['Vendido (formato · versión)', k, '', '', '', '', vend[k], '']); });
+  escribir_('Sondeo', filasSondeo);
 
   // Casos: reseñas antes y después de cada venta
   const casos = [];

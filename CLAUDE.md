@@ -3,13 +3,30 @@
 ## Cambio de rumbo (2026-11-30)
 El proyecto pasó a llamarse **LinkPoint** y lo usa un **grupo de 8 personas** (en parejas, grupos o solos),
 de comunas variadas, para un sondeo en terreno además de vender. Plan acordado con el primo, por etapas:
-1. **Comunas libres** (hecha el 2026-11-30, ver "Zonas"): ya no está amarrada a Providencia y Ñuñoa.
-2. Equipo y campos del sondeo: quién registra (`vendedor`, distinta de `quien`, que es "por quién
-   preguntar"), comuna, trato del local (1-5), recibimiento del producto (1-5), años del local, hora con
-   poca gente. Columnas nuevas **al final** de `COLS`; requiere volver a pegar el puente.
-3. Hojas de ruta por pareja o integrante, según comuna.
-4. Estadísticas del sondeo (recibimiento y trato por tipo, familia, comuna, antigüedad).
-5. Análisis de valor NFC y variantes/tamaños por local, con reglas (falta la lista de variantes y precios).
+Las 5 etapas quedaron hechas el 2026-11-30:
+1. **Comunas libres** (ver "Zonas"): ya no está amarrada a Providencia y Ñuñoa.
+2. **Equipo y sondeo.** "Quién soy" (nombre, pareja o equipo, comuna opcional) vive en `linkpoint-yo` y
+   se pide al abrir. Cada visita suma al final de `COLS`: `vendedor` (quien registra; distinta de `quien`,
+   que es "por quién preguntar"), `equipo`, `comuna`, `trato` y `recibimiento` (1-5, obligatorios salvo en
+   controles), `gente` (Vacío/Poca/Media/Lleno al llegar), `antiguedad` (años), `horaTranquila` (según el
+   local), `rasgos` (mesas, mesón, recepción, de paso, frecuentes, redes, atiende el dueño) y `version`.
+   Años, hora tranquila y rasgos se arrastran a la siguiente visita del mismo local.
+   "Horas con menos circulación" sale de cruzar la hora de cada visita con `gente`, más lo que diga el local.
+3. **Rutas** (pestaña nueva): se arma sola con los N locales más cercanos libres de la zona (sin visitar,
+   sin cadenas, que no estén en otra ruta abierta), ordenados por vecino más cercano. Se guardan en la
+   pestaña "Rutas" de la hoja (`COLS_RUTA`, acción `ruta` del puente, que reemplaza por id), así el grupo ve
+   las rutas de todos. "Ver recorrido en Google Maps" usa los próximos 10 (Google acepta 9 paradas).
+4. **Estadísticas**: Resumen muestra, con filtro grupo/equipo/yo, "% receptivo" (recibimiento 4 o 5) y
+   promedios por familia, tipo, comuna, años, rasgos, integrante, equipo y hora, y qué se vendió. El puente
+   escribe lo mismo en la pestaña "Sondeo".
+5. **Qué ofrecerle**: reglas en `oferta()` de `app.js`. Formato: con soporte si tiene mesas o recepción o
+   el rubro lo pide (`FORMATO_FAM`); si no, tarjeta sola. Versión: personalizada si suma puntos (5+ años,
+   rubro de marca, interés 4-5, redes) y no hay traba de precio; si no, predeterminada. Textos de valor en
+   `guiones.js` (`valor:*`, `oferta:*`), editables en la pestaña Guiones (el puente agrega solo las claves
+   que faltan). También aparece en el mini diagnóstico.
+Producto (definido por el grupo): formatos "Tarjeta con soporte" (la tarjeta se saca del soporte) y
+"Tarjeta sola (pequeña)"; versiones "Predeterminada (solo reseñas Google)" y "Personalizada". Precios: no
+definidos todavía (se anotan en cada venta).
 **Decidido el 2026-11-30 (Felipe, con autorización de Bastián para seguir por su cuenta):** LinkPoint usa
 una **hoja propia de Felipe, sin clave de Google** (costo cero, sin tarjeta de nadie). Todo el grupo conecta
 su app a esa misma hoja (misma dirección y clave del puente); los resultados se comparten como lector.

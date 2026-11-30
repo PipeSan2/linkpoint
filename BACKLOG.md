@@ -4,10 +4,11 @@
 Plan en 5 etapas en `CLAUDE.md` ("Cambio de rumbo"). Estado:
 - [x] Etapa 1, comunas libres (2026-11-30). Probado en el computador con San Joaquín (202 locales).
   Falta probarlo en el teléfono y con una comuna grande (Santiago, Maipú, Las Condes).
-- [ ] Etapa 2, equipo y campos del sondeo. Antes: hablar con Bastián del límite de Google y de la hoja.
-- [ ] Etapa 3, hojas de ruta por pareja o integrante.
-- [ ] Etapa 4, estadísticas del sondeo.
-- [ ] Etapa 5, análisis de valor y variantes. Falta: lista de variantes, tamaños y precios del grupo.
+- [x] Hoja propia de Felipe, sin clave de Google (2026-11-30).
+- [x] Etapas 2 a 5 (2026-11-30): sondeo, rutas, estadísticas, "Qué ofrecerle". Probadas en el computador
+  en modo prueba. Falta: probarlas en la calle, ajustar las reglas de `oferta()` con lo que pase, y
+  definir precios por formato y versión.
+- [ ] Ideas: que la ruta se pueda reordenar a mano; mapa con los locales de la ruta.
 
 ## Pendiente acordado
 - **Etapa A, lo que falta:**

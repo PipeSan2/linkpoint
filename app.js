@@ -12,6 +12,18 @@ const DIAS_CONTROL = 21; // a las 3 semanas de vender se vuelve a contar las res
 const SITS = {'pocas': 'Pocas reseñas', 'pocas-sin-rival': 'Pocas reseñas, sin competidor anotado', 'notabaja': 'Nota baja', 'sinperfil': 'No aparece en Google', 'bien': 'Ya bien posicionado', 'nfc': 'Ya tiene NFC', 'sin-datos': 'Sin datos todavía'};
 const ENC1 = ['No respondió', 'Pasan por fuera', 'Recomendación', 'Redes sociales', 'Google Maps', 'Otro'];
 const ENC2 = ['No respondió', 'Nunca', 'A veces, de palabra', 'Sí, con algún sistema'];
+// Sondeo de LinkPoint (grupo de 8): lo que se registra en cada visita además del resultado.
+const RASGOS = ['Tiene mesas', 'Atiende en mesón o caja', 'Sala de espera o recepción', 'Clientes de paso', 'Clientes frecuentes', 'Usa redes sociales', 'Atiende el dueño'];
+const HORAS = ['Mañana (9 a 12)', 'Mediodía (12 a 15)', 'Tarde (15 a 18)', 'Noche (después de las 18)'];
+const GENTE = ['Vacío', 'Poca gente', 'Media', 'Lleno']; // en ese orden: 1 = más tranquilo
+const ESCALA = {trato: ['Mal', 'Frío', 'Normal', 'Amable', 'Muy amable'], recibimiento: ['Lo rechazó', 'Poco interés', 'Neutro', 'Interesado', 'Muy interesado']};
+// El producto: dos formatos y dos versiones (definidos por el grupo el 2026-11-30)
+const FORMATOS = ['Tarjeta con soporte', 'Tarjeta sola (pequeña)'];
+const VERSIONES = ['Predeterminada (solo reseñas Google)', 'Personalizada'];
+const bloqueHora = f => { const h = +String(f).slice(11, 13); return isNaN(h) ? '' : h < 12 ? HORAS[0] : h < 15 ? HORAS[1] : h < 18 ? HORAS[2] : HORAS[3]; };
+// Quién usa este teléfono: va en cada visita para saber quién registró qué. Se guarda aparte de las visitas.
+const CLAVE_YO = 'linkpoint-yo';
+let YO = (() => { try { return Object.assign({nombre: '', equipo: '', comuna: ''}, JSON.parse(localStorage.getItem(CLAVE_YO) || '{}')); } catch (e) { return {nombre: '', equipo: '', comuna: ''}; } })();
 
 /* ---------- utilidades ---------- */
 const $ = s => document.querySelector(s);
@@ -39,11 +51,11 @@ function metros(a, b) { // distancia aproximada, suficiente para ordenar locales
    La dirección del puente y la clave se guardan solo en este navegador, nunca en el código. */
 const CLAVE = 'ventas-nfc-v1', CLAVE_CFG = 'ventas-nfc-cfg';
 const Store = {
-  datos: {visitas: [], locales: [], pend: [], guiones: []},
+  datos: {visitas: [], locales: [], pend: [], guiones: [], rutas: []},
   cfg: null, ocupado: false, error: false,
   cargar() {
     try {
-      const t = localStorage.getItem(CLAVE); if (t) this.datos = Object.assign({visitas: [], locales: [], pend: [], guiones: []}, JSON.parse(t));
+      const t = localStorage.getItem(CLAVE); if (t) this.datos = Object.assign({visitas: [], locales: [], pend: [], guiones: [], rutas: []}, JSON.parse(t));
       const c = localStorage.getItem(CLAVE_CFG); if (c) this.cfg = JSON.parse(c);
     } catch (e) { this.falla = true; }
   },
@@ -51,7 +63,12 @@ const Store = {
   guardarCfg() { try { this.cfg ? localStorage.setItem(CLAVE_CFG, JSON.stringify(this.cfg)) : localStorage.removeItem(CLAVE_CFG); } catch (e) {} },
   agregarVisita(v) { this.datos.visitas.push(v); if (this.cfg) this.datos.pend.push({accion: 'visita', dato: v}); this.guardar(); indexar(); this.sincronizar(); },
   agregarLocal(l) { this.datos.locales.push(l); if (this.cfg) this.datos.pend.push({accion: 'local', dato: l}); this.guardar(); indexar(); this.sincronizar(); },
-  borrarTodo() { this.datos = {visitas: [], locales: [], pend: [], guiones: this.datos.guiones}; this.guardar(); indexar(); },
+  guardarRuta(r) { // una ruta se crea y después cambia de estado (cerrada): se reemplaza por id
+    const i = this.datos.rutas.findIndex(x => x.id === r.id);
+    if (i >= 0) this.datos.rutas[i] = r; else this.datos.rutas.push(r);
+    if (this.cfg) this.datos.pend.push({accion: 'ruta', dato: r}); this.guardar(); indexar(); this.sincronizar();
+  },
+  borrarTodo() { this.datos = {visitas: [], locales: [], pend: [], guiones: this.datos.guiones, rutas: []}; this.guardar(); indexar(); },
 
   async llamar(cuerpo, cfg) {
     cfg = cfg || this.cfg;
@@ -65,7 +82,11 @@ const Store = {
     if (!this.cfg || this.ocupado) return;
     this.ocupado = true;
     try {
-      while (this.datos.pend.length) { await this.llamar(this.datos.pend[0]); this.datos.pend.shift(); this.guardar(); aviso(); }
+      while (this.datos.pend.length) {
+        try { await this.llamar(this.datos.pend[0]); }
+        catch (e) { if (e.message !== 'accion') throw e; } // un puente antiguo no conoce esta acción (ej. rutas): se salta para no trabar las visitas
+        this.datos.pend.shift(); this.guardar(); aviso();
+      }
       this.error = false;
     } catch (e) { this.error = true; }
     this.ocupado = false; aviso();
@@ -79,6 +100,11 @@ const Store = {
     };
     this.datos.visitas = une(j.visitas, this.datos.visitas, 'visita').sort((a, b) => (a.fecha + a.id).localeCompare(b.fecha + b.id));
     this.datos.locales = une(j.locales.map(l => Object.assign(l, {lat: l.lat === '' ? null : +l.lat, lon: l.lon === '' ? null : +l.lon, manual: true})), this.datos.locales, 'local');
+    if (j.rutas) { // las rutas se editan: lo que aún está en la cola manda sobre lo que dice la hoja
+      const r = {}; j.rutas.forEach(x => r[x.id] = x);
+      this.datos.pend.filter(p => p.accion === 'ruta').forEach(p => r[p.dato.id] = p.dato);
+      this.datos.rutas = Object.values(r);
+    }
     if (j.guiones) { this.datos.guiones = j.guiones; cargarGuiones(); } // lo editado en la pestaña "Guiones" manda
     if (j.google) GINFO = j.google; // si la hoja tiene clave de Google y cuántas consultas quedan este mes
     this.guardar(); indexar();
@@ -91,7 +117,7 @@ const Store = {
     this.cfg = {url, clave}; this.guardarCfg();
     await this.enviarGuiones();
     // lo registrado en modo prueba también sube a la hoja
-    this.datos.pend = this.datos.locales.map(l => ({accion: 'local', dato: l})).concat(this.datos.visitas.map(v => ({accion: 'visita', dato: v})));
+    this.datos.pend = this.datos.locales.map(l => ({accion: 'local', dato: l})).concat(this.datos.visitas.map(v => ({accion: 'visita', dato: v})), (this.datos.rutas || []).map(r => ({accion: 'ruta', dato: r})));
     this.guardar();
     await this.sincronizar(); if (!this.error) await this.bajar();
   },
@@ -289,15 +315,38 @@ function indexar() {
     if (v.resenas !== '' && v.resenas != null) { x.resenas = +v.resenas; x.nota = v.notaGoogle; }
     if (v.perfil) x.perfil = v.perfil;
     x.nfc = v.nfc === 'sí'; if (v.nfcNota) x.nfcNota = v.nfcNota;
+    // lo que es del local (no de la visita) se arrastra a la próxima visita
+    if (v.antiguedad) x.antiguedad = v.antiguedad; if (v.horaTranquila) x.horaTranquila = v.horaTranquila; if (v.rasgos) x.rasgos = v.rasgos;
+    if (v.motivo) x.motivos = (x.motivos || []).concat(v.motivo);
   }
+  // en qué ruta abierta está cada local (para no mandar a dos equipos al mismo)
+  RUTA_DE = {};
+  (Store.datos.rutas || []).filter(r => r.estado !== 'cerrada').forEach(r => idsRuta(r).forEach(id => RUTA_DE[id] = r));
 }
+let RUTA_DE = {};
+const idsRuta = r => String(r.locales || '').split(' ').filter(Boolean);
 
-const S = {tab: 'hoy', localId: null, paso: null, agregando: false, diag: false, b: {}, fam: 'todas', q: '', pos: null, limite: 40, borrar: false, gf: 'comida', gs: 'pocas'};
+const S = {tab: 'hoy', localId: null, paso: null, agregando: false, diag: false, b: {}, fam: 'todas', q: '', pos: null, limite: 40, borrar: false, gf: 'comida', gs: 'pocas',
+  editYo: false, rutaId: null, ver: 'grupo', rN: 20, rFam: 'todas'};
 
 /* ---------- campos de formulario: todo lo que se escribe queda en S.b ---------- */
 const inp = (f, label, type, extra) => `<label class="f">${label}<input data-f="${f}" id="f-${f}" type="${type}" value="${esc(S.b[f] ?? '')}" ${extra || ''}></label>`;
 const sel = (f, label, ops) => `<label class="f">${label}<select data-f="${f}" id="f-${f}">${ops.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${S.b[f] === v ? 'selected' : ''}>${esc(t)}</option>`; }).join('')}</select></label>`;
 const chk = (f, label) => `<label class="chk"><input data-f="${f}" id="f-${f}" type="checkbox" ${S.b[f] ? 'checked' : ''}> ${label}</label>`;
+
+/* ---------- quién soy (nombre, equipo, comuna) ---------- */
+function equiposConocidos() {
+  const e = new Set(); Store.datos.visitas.forEach(v => v.equipo && e.add(v.equipo)); (Store.datos.rutas || []).forEach(r => r.equipo && e.add(r.equipo));
+  return [...e].sort();
+}
+function yoHTML(titulo) {
+  return `<div class="card"><h2>${titulo}</h2><p class="sub">Va en cada visita que registres, para que el grupo sepa quién visitó qué y se armen las estadísticas por persona y por equipo.</p>
+    ${inp('yoNombre', 'Tu nombre', 'text', 'placeholder="ej. Felipe" autocomplete="off"')}
+    ${inp('yoEquipo', 'Tu pareja o equipo (el mismo nombre para los dos)', 'text', 'list="equipos" placeholder="ej. Felipe y Cata" autocomplete="off"')}<datalist id="equipos">${equiposConocidos().map(e => `<option value="${esc(e)}">`).join('')}</datalist>
+    ${inp('yoComuna', 'Comuna donde sales (opcional)', 'text', 'list="comunas-yo" placeholder="ej. Maipú" autocomplete="off"')}<datalist id="comunas-yo">${COMUNAS.map(c => `<option value="${c}">`).join('')}</datalist>
+    <button class="btn primary block" data-guardar-yo="1">Guardar</button></div>`;
+}
+function editarYo() { S.editYo = true; S.b = {yoNombre: YO.nombre, yoEquipo: YO.equipo, yoComuna: YO.comuna}; }
 
 /* ---------- pantalla: Hoy ---------- */
 function vHoy() {
@@ -312,8 +361,12 @@ function vHoy() {
   const deHoy = Store.datos.visitas.filter(v => v.fecha.slice(0, 10) === h);
   const fila = ([l, v]) => `<button class="item" data-abrir="${l.id}"><div class="row between"><strong>${esc(l.n)}</strong>${chip(v.volverFecha < h ? ['Atrasado','c-bad'] : EST[v.resultado])}</div>
     <div class="sub">${fechaCorta(v.volverFecha)}${v.volverHora ? ' a las ' + esc(v.volverHora) : ''}${v.quien ? ' · preguntar por ' + esc(v.quien) : ''}${l.dir ? ' · ' + esc(l.dir) : ''}</div>${v.nota ? `<div class="sub">${esc(v.nota)}</div>` : ''}</button>`;
+  if (!YO.nombre || S.editYo) { if (!S.editYo) editarYo(); return `<h1>LinkPoint</h1>${yoHTML(YO.nombre ? 'Tus datos' : '¿Quién eres?')}`; }
+  const misRutas = (Store.datos.rutas || []).filter(r => r.estado !== 'cerrada' && r.equipo === YO.equipo);
   return `<div><p class="fecha">${new Date().toLocaleDateString('es-CL', {weekday: 'long', day: 'numeric', month: 'long'})}</p><h1>Hoy</h1></div>
+  <div class="row between nowrap"><span class="sub">${esc(YO.nombre)}${YO.equipo ? ' · ' + esc(YO.equipo) : ''}</span><button class="btn small ghost" data-yo="1">Cambiar</button></div>
   <p class="sub">Lo que no puede quedar sin hacer antes de tocar puertas nuevas.</p>
+  ${misRutas.length ? misRutas.map(r => rutaItem(r)).join('') : ''}
   <div class="stats"><div class="stat"><b>${deHoy.length}</b><span>visitas registradas hoy</span></div><div class="stat"><b>${deHoy.filter(v => v.resultado === 'vendido').length}</b><span>ventas hoy</span></div></div>
   <div class="label">Volver hoy</div>${pend.map(fila).join('') || '<p class="sub">Nadie agendado para hoy.</p>'}
   <div class="label">Contar reseñas (3 semanas después de vender)</div>${ctrl.map(([l, v]) => `<button class="item" data-abrir="${l.id}"><div class="row between"><strong>${esc(l.n)}</strong>${chip(['Control pendiente','c-ok'])}</div><div class="sub">Tenía ${esc(v.resenas)} reseñas al vender, el ${fechaCorta(v.fecha)}.</div></button>`).join('') || '<p class="sub">Sin controles pendientes.</p>'}
@@ -332,7 +385,9 @@ function listaHTML() {
   const l = listaFiltrada();
   return `<p class="sub">${l.length} locales${S.pos ? ', del más cercano al más lejano' : ', por orden alfabético'}.</p>` +
     l.slice(0, S.limite).map(x => { const i = IDX[x.id] || {};
-      const extra = (i.ult ? chip(EST[i.ult.resultado]) : '') + (i.resenas != null ? `<span class="rating">★ ${esc(i.nota || '–')} (${i.resenas})</span>` : '') + (i.nfc ? chip(['Ya tiene NFC','c-idle']) : '');
+      const r = RUTA_DE[x.id];
+      const extra = (i.ult ? chip(EST[i.ult.resultado]) : '') + (i.resenas != null ? `<span class="rating">★ ${esc(i.nota || '–')} (${i.resenas})</span>` : '') + (i.nfc ? chip(['Ya tiene NFC','c-idle']) : '') +
+        (r ? chip([r.equipo === YO.equipo ? 'En tu ruta' : 'Ruta de ' + r.equipo, r.equipo === YO.equipo ? 'c-brand' : 'c-idle']) : '');
       return `<button class="item con-av" data-abrir="${x.id}">${avatar(x)}<span class="cuerpo"><span class="row between"><strong>${esc(x.n)}</strong>${S.pos ? `<span class="dist">${x._d < 1000 ? Math.round(x._d / 10) * 10 + ' m' : (x._d / 1000).toFixed(1) + ' km'}</span>` : ''}</span>
       <span class="sub">${esc(x.tipoN)}${x.dir ? ' · ' + esc(x.dir) : ''}</span>${extra ? `<span class="row">${extra}</span>` : ''}</span></button>`; }).join('') +
     (l.length > S.limite ? `<button class="btn block" data-mas="1">Ver más</button>` : '');
@@ -371,6 +426,72 @@ function vAgregar() {
   <button class="btn primary block" data-guardar-local="1">Guardar local</button></div>`;
 }
 
+/* ---------- sondeo de la visita (etapa 2) ---------- */
+const escalaHTML = (f, titulo) => `<div class="label">${titulo}</div><div class="opts escala">${ESCALA[f].map((t, i) => `<button class="opt" aria-pressed="${String(S.b[f]) === String(i + 1)}" data-escala="${f}:${i + 1}"><b>${i + 1}</b> ${t}</button>`).join('')}</div>`;
+function sondeoHTML() {
+  const r = new Set(String(S.b.rasgos || '').split(', ').filter(Boolean));
+  return `<div class="card"><div class="label">Sondeo de esta visita</div>
+    ${escalaHTML('trato', '¿Cómo te recibieron? (trato)')}
+    ${escalaHTML('recibimiento', '¿Cómo recibió el producto?')}
+    <div class="row">${sel('gente', '¿Cuánta gente había?', [['', '–']].concat(GENTE))}${inp('antiguedad', 'Años del local', 'number', 'min="0" max="150" inputmode="numeric" placeholder="ej. 8"')}</div>
+    ${sel('horaTranquila', '¿A qué hora hay menos gente? (según el local)', [['', 'No lo pregunté']].concat(HORAS))}
+    <div class="label">Cómo es el local</div><div class="opts">${RASGOS.map(t => `<button class="opt" aria-pressed="${r.has(t)}" data-rasgo="${esc(t)}">${t}</button>`).join('')}</div></div>`;
+}
+
+/* ---------- mejor hora para venir (con lo que se ha visto en las visitas) ---------- */
+function horasDe(vis) { // promedio de gente por bloque horario: 1 = vacío, 4 = lleno
+  const h = {};
+  vis.forEach(v => { const g = GENTE.indexOf(v.gente) + 1, b = bloqueHora(v.fecha); if (g && b) { const x = h[b] || (h[b] = [0, 0]); x[0] += g; x[1]++; } });
+  return Object.entries(h).map(([b, [s, n]]) => [b, s / n, n]).sort((a, b) => a[1] - b[1]);
+}
+function horaHTML(l) {
+  const i = IDX[l.id] || {vis: []}, propias = horasDe(i.vis);
+  const mismoTipo = horasDe(Store.datos.visitas.filter(v => LOC[v.localId] && LOC[v.localId].tipo === l.tipo)).filter(x => x[2] >= 2);
+  const partes = [];
+  if (i.horaTranquila) partes.push(`Según el local: <b>${esc(i.horaTranquila)}</b>.`);
+  if (propias.length) partes.push(`Lo que viste aquí: ${propias.map(([b, p]) => `${esc(b)}, ${GENTE[Math.round(p) - 1].toLowerCase()}`).join('; ')}.`);
+  if (mismoTipo.length) partes.push(`En locales de tipo "${esc(l.tipoN)}", lo más tranquilo suele ser <b>${esc(mismoTipo[0][0])}</b> (${mismoTipo[0][2]} visitas).`);
+  return partes.length ? `<div class="card"><div class="label">Mejor hora para venir</div><p>${partes.join(' ')}</p></div>` : '';
+}
+
+/* ---------- qué ofrecerle (etapa 5): formato, versión, cantidad y cómo le aporta valor ----------
+   Por reglas, no por IA (decisión del proyecto): mismas reglas para todos, fáciles de revisar y de decir. */
+const FORMATO_FAM = {comida: 0, cafe: 1, rapida: 1, salud: 0, belleza: 0, autos: 1, servicios: 0, mascotas: 0, tiendas: 1};
+function oferta(l, b, sit) {
+  const r = new Set(String(b.rasgos || '').split(', ').filter(Boolean)), fam = l.fam;
+  let f = FORMATO_FAM[fam] ?? 1, porque;
+  if (r.has('Tiene mesas')) { f = 0; porque = 'Tiene mesas: con soporte la tarjeta se para sola en la mesa o en la caja, y se saca para acercarla al cliente.'; }
+  else if (r.has('Sala de espera o recepción')) { f = 0; porque = 'Tiene recepción: el soporte queda a la vista mientras el cliente paga o agenda.'; }
+  else if (f === 0) porque = 'En este rubro el cliente paga o espera en un mesón donde el soporte queda a la vista.';
+  else porque = 'Mesón chico o atención rápida: la tarjeta sola, más pequeña, cabe junto a la caja sin estorbar.';
+  const cantidad = r.has('Tiene mesas') ? '1 con soporte en la caja; si tiene muchas mesas, ofrecer además 1 tarjeta sola cada 3 o 4 mesas.'
+    : fam === 'belleza' ? '1 con soporte en recepción y 1 tarjeta sola por puesto de trabajo.'
+    : '1 unidad para partir; una segunda si atienden en dos puntos.';
+  // versión: personalizada cuando el local cuida su marca y mostró interés; predeterminada si el precio es la traba
+  let p = 0;
+  if (+b.antiguedad >= 5) p++;
+  if (['comida', 'cafe', 'belleza', 'salud'].includes(fam)) p++;
+  if (+b.recibimiento >= 4) p++;
+  if (r.has('Usa redes sociales')) p++;
+  if (['rapida', 'tiendas', 'autos'].includes(fam)) p--;
+  if (sit === 'sinperfil' || (IDX[l.id] && (IDX[l.id].motivos || []).includes('Muy caro')) || +b.recibimiento && +b.recibimiento <= 2) p -= 2;
+  const v = p >= 2 ? 1 : 0;
+  return {formato: FORMATOS[f], porque, cantidad, version: VERSIONES[v], porqueVersion: G[v ? 'oferta:personalizada' : 'oferta:predeterminada'] || ''};
+}
+function valorHTML(l, sit, vals) {
+  const s = sit === 'pocas-sin-rival' ? 'pocas' : sit;
+  return [txt('valor:' + l.fam, vals), G['valor:' + s] ? txt('valor:' + s, vals) : ''].filter(Boolean).map(t => `<p>${t}</p>`).join('');
+}
+function ofertaHTML(l, sit, vals) {
+  if (l.fam === 'novisitar') return '';
+  const o = oferta(l, S.b, sit);
+  return `<div class="card"><div class="label">Qué ofrecerle</div>
+    <div class="row">${chip([o.formato, 'c-brand'])}${chip([o.version, 'c-ok'])}</div>
+    <p class="sub">${esc(o.porque)}</p><p class="sub"><b>Cantidad:</b> ${esc(o.cantidad)}</p><p class="sub">${esc(o.porqueVersion)}</p>
+    <div class="label">Cómo le aporta valor</div><div class="quote">${valorHTML(l, sit, vals)}</div>
+    <p class="sub">Se ajusta solo con lo que marques en el sondeo (mesas, recepción, años, interés).</p></div>`;
+}
+
 /* ---------- pantalla: ficha del local ---------- */
 function rivalDe(l) { // solo contra el mismo tipo exacto, y solo con datos que ya anotaste
   return TODOS.filter(x => x.id !== l.id && x.tipo === l.tipo && IDX[x.id] && IDX[x.id].resenas != null).sort((a, b) => IDX[b.id].resenas - IDX[a.id].resenas)[0] || null;
@@ -380,7 +501,7 @@ function vFicha(l) {
   // la comuna ayuda a Google a no confundir locales con el mismo nombre; la lista original cruza Providencia y Ñuñoa
   const lugar = l.zona ? (/^Cerca/.test(l.zona) ? '' : l.zona) : 'Santiago';
   const mapa = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([l.n, l.dir, lugar].filter(Boolean).join(' '));
-  let h = `<button class="back" data-tab="locales">‹ Volver a la lista</button><h1>${esc(l.n)}</h1><p class="sub">${esc(l.tipoN)} · ${FAM[l.fam]}${l.dir ? ' · ' + esc(l.dir) : ''}</p>
+  let h = `<button class="back" data-volver="1">‹ Volver${S.rutaId ? ' a la ruta' : S.tab === 'hoy' ? ' a Hoy' : ' a la lista'}</button><h1>${esc(l.n)}</h1><p class="sub">${esc(l.tipoN)} · ${FAM[l.fam]}${l.dir ? ' · ' + esc(l.dir) : ''}</p>
   <div class="row">${i.ult ? chip(EST[i.ult.resultado]) : chip(['Sin visitar','c-idle'])}<a href="${mapa}" target="_blank" rel="noopener">Abrir en Google Maps</a></div>
   <div class="card"><div class="label">Lo que ves hoy en Google Maps</div>
     <div class="row">${inp('nota', 'Nota (estrellas)', 'number', 'step="0.1" min="1" max="5" inputmode="decimal" placeholder="4.3"')}${inp('resenas', 'Cantidad de reseñas', 'number', 'min="0" inputmode="numeric" placeholder="23"')}</div>
@@ -388,6 +509,8 @@ function vFicha(l) {
     ${b.nfc ? inp('nfcNota', '¿De quién es la tarjeta y la usan?', 'text', 'placeholder="ej. se la vendió otro grupo, está en un cajón"') : ''}</div>`;
   h += googleHTML(l);
   const sit = situacion(m, !!c), vals = {local: l.n, resenas: m.resenas, nota: m.nota, rival: c ? c.n : '', resenasRival: c ? c.resenas : ''};
+  if (S.paso !== 'control') h += sondeoHTML();
+  h += horaHTML(l) + ofertaHTML(l, sit, vals);
   h += `<div class="card"><div class="row between"><div class="label">Qué decir aquí</div>${chip([SITS[sit], sit === 'bien' ? 'c-idle' : 'c-brand'])}</div><div class="quote">${guionHTML(l.fam, sit, vals) || '<p>Este local está en "No visitar".</p>'}</div>
     ${!vacio(m.resenas) && b.perfil !== 'no' ? '<button class="btn block" data-diag="1">Mostrarle el mini diagnóstico</button>' : ''}</div>`;
   if (!vacio(m.resenas)) {
@@ -395,7 +518,7 @@ function vFicha(l) {
       ${compHTML(l, m, `Aún no hay datos de otro local del tipo "${esc(l.tipoN)}". Trae los datos de Google o anota las reseñas de un competidor cercano.`)}</div>`;
   }
   if (S.paso === 'vendido') h += `<div class="card"><h2>Venta</h2><div class="row">${inp('cantidad', 'Unidades', 'number', 'min="1" inputmode="numeric"')}${inp('precio', 'Precio total ($)', 'number', 'min="0" inputmode="numeric"')}</div>
-    ${sel('formato', 'Formato', ['Tarjeta', 'Soporte de mesa', 'Adhesivo', 'Otro'])}${inp('notaTxt', 'Nota', 'text', 'placeholder="ej. la dejé en la caja"')}
+    ${sel('formato', 'Formato', FORMATOS.concat('Mezcla (con soporte y sola)'))}${sel('version', 'Versión', VERSIONES)}${inp('notaTxt', 'Nota', 'text', 'placeholder="ej. la dejé en la caja"')}
     <div class="label">Déjale esta frase al local</div><div class="quote"><p>${txt('frase:staff')}</p></div>
     <p class="sub">Las reseñas anotadas arriba quedan como el "antes". En ${DIAS_CONTROL} días la app te pedirá contarlas de nuevo.</p><button class="btn primary block" data-guardar="vendido">Guardar venta</button></div>`;
   else if (S.paso === 'volver') h += `<div class="card"><h2>Volver</h2><div class="row">${inp('volverFecha', 'Día', 'date')}${inp('volverHora', 'Hora', 'time')}</div>
@@ -432,7 +555,69 @@ function vDiag(l) {
     ${compHTML(l, b, `Todavía no he revisado otro local de tipo "${esc(l.tipoN)}" en el sector para comparar.`)}
     ${c && !b.barrio && pares.length ? `<p class="sub">Lugar ${puesto} de ${pares.length + 1} entre los locales de tipo "${esc(l.tipoN)}" que he revisado en el sector.</p>` : ''}</div>
   <div class="card"><h2>Qué puede hacer</h2><p>${txt(consejo)}</p><p>${txt('diag:general')}</p></div>
+  ${l.fam !== 'novisitar' ? (o => `<div class="card"><h2>Lo que le recomendamos</h2>${valorHTML(l, sit, {local: l.n, resenas: b.resenas, nota: b.nota})}
+    <div class="row">${chip([o.formato, 'c-brand'])}${chip([o.version, 'c-ok'])}</div><p class="sub">${esc(o.porque)}</p></div>`)(oferta(l, S.b, sit)) : ''}
   <p class="sub">Datos vistos en Google Maps el ${fechaCorta(hoy())}.</p>`;
+}
+
+/* ---------- pantalla: Rutas (etapa 3) ----------
+   Una ruta = una lista ordenada de locales para una pareja o equipo, dentro de una zona. Se arma sola:
+   los N locales más cercanos que nadie ha visitado ni tiene en otra ruta, ordenados para ir caminando
+   (siempre al más cercano que falta). Se guarda en la pestaña "Rutas" de la hoja: así todo el grupo ve
+   quién tiene qué y nadie toca la misma puerta dos veces. */
+// Cadenas: no deciden en el local, así que no entran a las rutas (misma lista que CADENAS en Codigo.gs)
+const CADENAS = /starbucks|juan valdez|dunkin|tim hortons|krispy|mcdonald|burger king|kfc|subway|domin[oó]|papa john|pizza hut|telepizza|little caesar|wendy|doggis|tarragona|castaño|cruz verde|salcobrand|ahumada|oxxo|ok market|spacio 1|pronto|unimarc|lider|jumbo|santa isabel|tottus/i;
+function progreso(r) { const ids = idsRuta(r); return [ids.filter(id => IDX[id] && IDX[id].ult).length, ids.length]; }
+function rutaItem(r) {
+  const [h, n] = progreso(r);
+  return `<button class="item" data-ruta="${esc(r.id)}"><div class="row between"><strong>${esc(r.nombre || r.zona)}</strong>${chip([h + ' de ' + n, h >= n ? 'c-ok' : 'c-brand'])}</div>
+    <div class="sub">${esc(r.equipo)} · ${esc(r.zona)} · ${fechaCorta(r.fecha)}</div><div class="track"><div class="fill" style="width:${n ? h / n * 100 : 0}%"></div></div></button>`;
+}
+function armarRuta() {
+  if (!YO.equipo) { toast('Primero escribe tu pareja o equipo en Hoy.'); return ir('hoy'); }
+  const cand = TODOS.filter(x => x.fam !== 'novisitar' && !CADENAS.test(x.n) && (S.rFam === 'todas' || x.fam === S.rFam) && x.lat != null && !(IDX[x.id] && IDX[x.id].ult) && !RUTA_DE[x.id]);
+  if (!cand.length) return toast('No quedan locales libres en esta zona con ese filtro.');
+  let aqui = S.pos;
+  if (!aqui) { const n = cand.length; aqui = {lat: cand.reduce((a, x) => a + x.lat, 0) / n, lon: cand.reduce((a, x) => a + x.lon, 0) / n}; }
+  const elegidos = [], libres = cand.slice();
+  // primero el más cercano al punto de partida; después, siempre el más cercano al último (como se camina)
+  while (elegidos.length < S.rN && libres.length) {
+    let k = 0, d = Infinity; libres.forEach((x, i) => { const m = metros(aqui, x); if (m < d) { d = m; k = i; } });
+    aqui = libres.splice(k, 1)[0]; elegidos.push(aqui);
+  }
+  const r = {id: 'ruta-' + Date.now(), fecha: hoy(), equipo: YO.equipo, creador: YO.nombre, zona: ZONA,
+    nombre: (elegidos[0].dir ? elegidos[0].dir.replace(/\s*\d+$/, '') : elegidos[0].n) + ' (' + elegidos.length + ' locales)',
+    locales: elegidos.map(x => x.id).join(' '), estado: 'abierta'};
+  Store.guardarRuta(r); S.rutaId = r.id; render(); window.scrollTo(0, 0);
+  toast('Ruta armada' + (S.pos ? ' desde tu ubicación.' : '. Toca "Usar mi ubicación" en Locales para partir desde donde estás.'));
+}
+function vRutas() {
+  const abiertas = (Store.datos.rutas || []).filter(r => r.estado !== 'cerrada');
+  const mias = abiertas.filter(r => r.equipo === YO.equipo), otras = abiertas.filter(r => r.equipo !== YO.equipo);
+  const fams = [['todas', 'Todos los rubros']].concat(Object.entries(FAM).filter(([k]) => k !== 'novisitar'));
+  return `<h1>Rutas</h1><p class="sub">Cada pareja o integrante tiene su lista de locales para el día, en orden para ir caminando. Nadie recibe un local que ya está en la ruta de otro.</p>
+  <div class="label">Tus rutas${YO.equipo ? ' · ' + esc(YO.equipo) : ''}</div>${mias.map(rutaItem).join('') || '<p class="sub">Todavía no tienes una ruta abierta.</p>'}
+  <div class="card"><h2>Armar una ruta nueva</h2><p class="sub">Zona: <b>${esc(ZONA)}</b> (se cambia en Locales). ${S.pos ? 'Parte desde tu ubicación.' : 'Parte desde el centro de la zona; para partir desde donde estás, toca "Usar mi ubicación".'}</p>
+    <div class="row"><label class="f">Cuántos locales<select id="r-n">${[10, 15, 20, 30, 40].map(n => `<option ${n === S.rN ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="f">Rubro<select id="r-fam">${fams.map(([k, t]) => `<option value="${k}" ${k === S.rFam ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <div class="row"><button class="btn small" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button></div>
+    <button class="btn primary block" data-armar="1">Armar ruta</button></div>
+  <div class="label">Rutas del grupo</div>${otras.map(rutaItem).join('') || '<p class="sub">Nadie más tiene rutas abiertas.</p>'}
+  ${Store.cfg ? '' : '<p class="sub">Para ver las rutas del resto del grupo, conecta la hoja de Google en Resumen.</p>'}`;
+}
+function vRuta(r) {
+  const ids = idsRuta(r), [h, n] = progreso(r);
+  const pend = ids.map(id => LOC[id]).filter(l => l && l.lat != null && !(IDX[l.id] && IDX[l.id].ult)).slice(0, 10);
+  // Google Maps acepta un destino y hasta 9 paradas: los próximos 10 que faltan, caminando
+  const mapa = pend.length ? 'https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=' + pend[pend.length - 1].lat + ',' + pend[pend.length - 1].lon +
+    (pend.length > 1 ? '&waypoints=' + encodeURIComponent(pend.slice(0, -1).map(l => l.lat + ',' + l.lon).join('|')) : '') : '';
+  return `<button class="back" data-tab="rutas">‹ Volver a rutas</button><h1>${esc(r.nombre || r.zona)}</h1>
+  <p class="sub">${esc(r.equipo)} · ${esc(r.zona)} · armada por ${esc(r.creador || '–')} el ${fechaCorta(r.fecha)} · ${h} de ${n} visitados</p>
+  ${mapa ? `<a class="btn primary block" href="${mapa}" target="_blank" rel="noopener">Ver recorrido en Google Maps (próximos ${pend.length})</a>` : '<p class="sub">Ruta completa.</p>'}
+  <div class="stack">${ids.map((id, k) => { const l = LOC[id]; if (!l) return ''; const i = IDX[id] || {};
+    return `<button class="item con-av" data-abrir="${l.id}"><span class="av" aria-hidden="true" style="--h:${TONO[l.fam] ?? 190}">${k + 1}</span><span class="cuerpo"><span class="row between"><strong>${esc(l.n)}</strong>${i.ult ? chip(EST[i.ult.resultado]) : ''}</span>
+      <span class="sub">${esc(l.tipoN)}${l.dir ? ' · ' + esc(l.dir) : ''}</span></span></button>`; }).join('')}</div>
+  ${r.equipo === YO.equipo ? `<button class="btn block danger" data-cerrar-ruta="${esc(r.id)}">Cerrar ruta (libera los locales que faltan)</button>` : ''}`;
 }
 
 /* ---------- pantalla: Guion (para ensayar antes de salir) ---------- */
@@ -450,19 +635,61 @@ function vGuion() {
   <p class="sub">${Store.cfg ? 'Estos textos se editan en la pestaña "Guiones" de la hoja de Google.' : 'Al conectar la hoja de Google, estos textos se podrán editar en su pestaña "Guiones".'}</p>`;
 }
 
+/* ---------- estadísticas del sondeo (etapa 4) ----------
+   "Receptivo" = recibió el producto con 4 o 5. Sirve para ver en qué tipo de local, comuna o antigüedad
+   conviene enfocarse. Con menos de 3 visitas un grupo no se destaca: sería ruido. */
+const prom = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+function agrupar(V, clave) {
+  const g = {};
+  V.forEach(v => { [].concat(clave(v)).forEach(k => { if (!k) return; const x = g[k] || (g[k] = {n: 0, rec: [], tra: [], ven: 0}); x.n++; if (+v.recibimiento) x.rec.push(+v.recibimiento); if (+v.trato) x.tra.push(+v.trato); if (v.resultado === 'vendido') x.ven++; }); });
+  return Object.entries(g).map(([k, x]) => ({k, n: x.n, pct: x.rec.length ? Math.round(x.rec.filter(r => r >= 4).length / x.rec.length * 100) : null, rec: prom(x.rec), tra: prom(x.tra), ven: x.ven}))
+    .sort((a, b) => b.n - a.n);
+}
+const anios = v => { const a = +v.antiguedad; return v.antiguedad === '' || v.antiguedad == null || isNaN(a) ? 'Sin dato' : a < 2 ? 'Menos de 2 años' : a < 5 ? '2 a 4 años' : a < 10 ? '5 a 9 años' : '10 años o más'; };
+const num1 = x => x == null ? '–' : x.toFixed(1).replace('.', ',');
+function tablaSondeo(titulo, filas, max) {
+  filas = filas.slice(0, max || 12);
+  return `<div class="card"><h2>${titulo}</h2>${filas.length ? `<table><thead><tr><th></th><th class="n">Visitas</th><th class="n">% receptivo</th><th class="n">Recib.</th><th class="n">Trato</th><th class="n">Ventas</th></tr></thead><tbody>${filas.map(f =>
+    `<tr><td>${esc(f.k)}</td><td class="n">${f.n}</td><td class="n">${f.pct == null ? '–' : f.pct + '%'}</td><td class="n">${num1(f.rec)}</td><td class="n">${num1(f.tra)}</td><td class="n">${f.ven}</td></tr>`).join('')}</tbody></table>` : '<p class="sub">Sin datos todavía.</p>'}</div>`;
+}
+function vSondeo(V) {
+  V = V.filter(v => v.resultado !== 'control');
+  const porTipo = agrupar(V, v => v.tipo), foco = porTipo.filter(f => f.n >= 3 && f.pct != null).sort((a, b) => b.pct - a.pct || b.n - a.n).slice(0, 3);
+  const horas = horasDe(V), resp = {};
+  V.forEach(v => { if (v.horaTranquila) resp[v.horaTranquila] = (resp[v.horaTranquila] || 0) + 1; });
+  const vendidas = {}; V.filter(v => v.resultado === 'vendido').forEach(v => { const k = (v.formato || '–') + ' · ' + (v.version || '–'); vendidas[k] = (vendidas[k] || 0) + (+v.cantidad || 1); });
+  return `<div class="card"><h2>Dónde enfocarse</h2>${foco.length ? `<p>Los tipos de local que mejor reciben el producto:</p>${foco.map(f => `<div class="row between"><span>${esc(f.k)}</span>${chip([f.pct + '% receptivo · ' + f.n + ' visitas', 'c-ok'])}</div>`).join('')}`
+    : '<p class="sub">Aparece cuando haya al menos 3 visitas con sondeo de un mismo tipo de local.</p>'}<p class="sub">"Receptivo": recibió el producto con 4 o 5. Recib. y Trato son promedios de 1 a 5.</p></div>
+  ${tablaSondeo('Por familia', agrupar(V, v => v.familia))}
+  ${tablaSondeo('Por tipo exacto', porTipo)}
+  ${tablaSondeo('Por comuna', agrupar(V, v => v.comuna || 'Sin comuna'))}
+  ${tablaSondeo('Por años del local', agrupar(V, anios))}
+  ${tablaSondeo('Por cómo es el local', agrupar(V, v => String(v.rasgos || '').split(', ').filter(Boolean)))}
+  ${tablaSondeo('Por integrante', agrupar(V, v => v.vendedor || 'Sin nombre'))}
+  ${tablaSondeo('Por equipo', agrupar(V, v => v.equipo || 'Sin equipo'))}
+  <div class="card"><h2>Horas con menos gente</h2>${horas.length ? `<table><thead><tr><th>Bloque</th><th class="n">Visitas</th><th>Gente (promedio)</th></tr></thead><tbody>${horas.map(([b, p, n]) => `<tr><td>${esc(b)}</td><td class="n">${n}</td><td>${GENTE[Math.round(p) - 1]}</td></tr>`).join('')}</tbody></table>`
+    : '<p class="sub">Se llena con "¿Cuánta gente había?" de cada visita.</p>'}
+    ${Object.keys(resp).length ? `<p class="sub">Lo que dijeron los locales: ${Object.entries(resp).sort((a, b) => b[1] - a[1]).map(([k, n]) => esc(k) + ' (' + n + ')').join(', ')}.</p>` : ''}</div>
+  <div class="card"><h2>Qué se vendió</h2>${Object.keys(vendidas).length ? Object.entries(vendidas).map(([k, n]) => `<div class="row between"><span>${esc(k)}</span><b>${n}</b></div>`).join('') : '<p class="sub">Aparece con la primera venta.</p>'}</div>`;
+}
+
 /* ---------- pantalla: Resumen ---------- */
 function vResumen() {
-  const V = Store.datos.visitas, ventas = V.filter(v => v.resultado === 'vendido'), locs = new Set(V.map(v => v.localId)).size;
+  const todas = Store.datos.visitas;
+  const V = S.ver === 'yo' ? todas.filter(v => v.vendedor === YO.nombre) : S.ver === 'equipo' ? todas.filter(v => YO.equipo && v.equipo === YO.equipo) : todas, ventas = V.filter(v => v.resultado === 'vendido'), locs = new Set(V.map(v => v.localId)).size;
   const ingresos = ventas.reduce((a, v) => a + (+v.precio || 0), 0), mot = {}, fam = {};
   V.forEach(v => { if (v.resultado === 'no' && v.motivo) mot[v.motivo] = (mot[v.motivo] || 0) + 1; });
-  for (const id in IDX) { const x = IDX[id], l = LOC[id]; if (!l) continue; const f = fam[l.fam] || (fam[l.fam] = [0, 0]); f[0]++; if (x.venta) f[1]++; }
+  const vistos = new Set(V.map(v => v.localId)); // "Por familia" y "Casos" respetan el filtro de arriba
+  for (const id in IDX) { const x = IDX[id], l = LOC[id]; if (!l || !vistos.has(id)) continue; const f = fam[l.fam] || (fam[l.fam] = [0, 0]); f[0]++; if (x.venta) f[1]++; }
   const mm = Object.entries(mot).sort((a, b) => b[1] - a[1]), max = mm.length ? mm[0][1] : 1;
-  const casos = Object.keys(IDX).filter(id => IDX[id].venta && LOC[id]).map(id => [LOC[id].n, IDX[id].venta.resenas, IDX[id].control ? IDX[id].control.resenas : 'pendiente']);
+  const casos = Object.keys(IDX).filter(id => IDX[id].venta && LOC[id] && vistos.has(id)).map(id => [LOC[id].n, IDX[id].venta.resenas, IDX[id].control ? IDX[id].control.resenas : 'pendiente']);
+  const verOpt = (k, t) => `<button class="opt" aria-pressed="${S.ver === k}" data-ver="${k}">${t}</button>`;
   return `<h1>Resumen</h1>
+  <div class="opts">${verOpt('grupo', 'Todo el grupo')}${verOpt('equipo', 'Mi equipo')}${verOpt('yo', 'Solo yo')}</div>
   <div class="stats"><div class="stat"><b>${locs}</b><span>locales visitados</span></div><div class="stat"><b>${ventas.length}</b><span>ventas</span></div>
   <div class="stat"><b>${locs ? Math.round(ventas.length / locs * 100) : 0}%</b><span>de los locales visitados compró</span></div><div class="stat"><b>$${ingresos.toLocaleString('es-CL')}</b><span>ingresos</span></div></div>
+  ${vSondeo(V)}
   <div class="card"><h2>Por qué dicen que no</h2>${mm.map(([k, n]) => `<div class="bar"><div><div>${esc(k)}</div><div class="track"><div class="fill" style="width:${n / max * 100}%"></div></div></div><b>${n}</b></div>`).join('') || '<p class="sub">Todavía no hay rechazos registrados.</p>'}</div>
-  <div class="card"><h2>Por familia</h2>${Object.keys(fam).length ? `<table><thead><tr><th>Familia</th><th class="n">Visitados</th><th class="n">Ventas</th></tr></thead><tbody>${Object.entries(fam).map(([k, f]) => `<tr><td>${FAM[k] || k}</td><td class="n">${f[0]}</td><td class="n">${f[1]}</td></tr>`).join('')}</tbody></table>` : '<p class="sub">Sin visitas todavía.</p>'}</div>
   <div class="card"><h2>Reseñas antes y después</h2>${casos.length ? `<table><thead><tr><th>Local</th><th class="n">Antes</th><th class="n">Después</th></tr></thead><tbody>${casos.map(c => `<tr><td>${esc(c[0])}</td><td class="n">${esc(c[1])}</td><td class="n">${esc(c[2])}</td></tr>`).join('')}</tbody></table>` : '<p class="sub">Aparecen aquí al registrar la primera venta.</p>'}</div>
   <div class="card"><h2>Respaldo</h2><p class="sub">Descarga todas las visitas en un archivo que Excel abre directo.</p>
     <button class="btn block" data-csv="1">Descargar visitas (CSV)</button></div>
@@ -473,17 +700,20 @@ function vResumen() {
 }
 
 /* ---------- dibujar ---------- */
-const TABS = [['hoy', 'Hoy', '<path d="M4 7h16M4 12h16M4 17h10"/>'], ['locales', 'Locales', '<path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>'], ['guion', 'Guion', '<path d="M5 5h14v10H9l-4 4z"/>'], ['resumen', 'Resumen', '<path d="M5 19V10M12 19V5M19 19v-7"/>']];
+const TABS = [['hoy', 'Hoy', '<path d="M4 7h16M4 12h16M4 17h10"/>'], ['locales', 'Locales', '<path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>'],
+  ['rutas', 'Rutas', '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>'],['guion', 'Guion', '<path d="M5 5h14v10H9l-4 4z"/>'], ['resumen', 'Resumen', '<path d="M5 19V10M12 19V5M19 19v-7"/>']];
 function render() {
   const l = S.localId && LOC[S.localId];
-  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : S.zonas ? vZonas() : ({hoy: vHoy, locales: vLocales, guion: vGuion, resumen: vResumen}[S.tab])();
-  $('#tabs').innerHTML = TABS.map(t => `<button data-tab="${t[0]}" ${S.tab === t[0] && !l && !S.agregando && !S.zonas ?'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[1]}</button>`).join('');
+  const ruta = S.rutaId && (Store.datos.rutas || []).find(r => r.id === S.rutaId);
+  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : S.zonas ? vZonas() : ruta ? vRuta(ruta) : ({hoy: vHoy, locales: vLocales, rutas: vRutas, guion: vGuion, resumen: vResumen}[S.tab])();
+  $('#tabs').innerHTML = TABS.map(t => `<button data-tab="${t[0]}" ${S.tab === t[0] && !l && !S.agregando && !S.zonas && !ruta ?'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[1]}</button>`).join('');
 }
-function ir(tab) { S.tab = tab; S.localId = null; S.paso = null; S.agregando = false; S.zonas = false; S.diag = false; S.borrar = false; render(); window.scrollTo(0, 0); }
+function ir(tab) { S.tab = tab; S.localId = null; S.paso = null; S.agregando = false; S.zonas = false; S.diag = false; S.rutaId = null; S.editYo = false; S.borrar = false; render(); window.scrollTo(0, 0); }
 function abrir(id) {
   const i = IDX[id] || {};
   S.localId = id; S.paso = null; S.agregando = false; S.diag = false;
-  S.b = {nota: i.nota ?? '', resenas: i.resenas ?? '', perfil: i.perfil || '', nfc: !!i.nfc, nfcNota: i.nfcNota || '', enc1: ENC1[0], enc2: ENC2[0], enc3: '', cantidad: 1, precio: '', formato: 'Tarjeta', volverFecha: masDias(1), volverHora: '16:00', quien: '', notaTxt: '', motivo: ''};
+  S.b = {nota: i.nota ?? '', resenas: i.resenas ?? '', perfil: i.perfil || '', nfc: !!i.nfc, nfcNota: i.nfcNota || '', enc1: ENC1[0], enc2: ENC2[0], enc3: '', cantidad: 1, precio: '', formato: '', version: '', volverFecha: masDias(1), volverHora: '16:00', quien: '', notaTxt: '', motivo: '',
+    trato: '', recibimiento: '', gente: '', antiguedad: i.antiguedad || '', horaTranquila: i.horaTranquila || '', rasgos: i.rasgos || ''};
   render(); window.scrollTo(0, 0);
 }
 
@@ -493,6 +723,9 @@ function guardarVisita(resultado) {
   if (resultado === 'control' && b.resenas === '') return toast('Anota arriba cuántas reseñas tiene hoy.');
   if (resultado === 'no' && !b.motivo) return toast('Marca el motivo principal.');
   if ((resultado === 'volver' || resultado === 'perfil') && !b.volverFecha) return toast('Falta el día para volver.');
+  if (!YO.nombre) { toast('Primero escribe tu nombre: va en cada visita.'); return ir('hoy'); }
+  const sondeo = resultado !== 'control';
+  if (sondeo && (!b.trato || !b.recibimiento)) return toast('Marca arriba el trato y cómo recibió el producto (sondeo).');
   const agenda = resultado === 'volver' || resultado === 'perfil';
   Store.agregarVisita({
     id: String(ahora.getTime()), fecha: iso(ahora) + ' ' + pad(ahora.getHours()) + ':' + pad(ahora.getMinutes()),
@@ -503,14 +736,25 @@ function guardarVisita(resultado) {
     cantidad: resultado === 'vendido' ? b.cantidad : '', precio: resultado === 'vendido' ? b.precio : '', formato: resultado === 'vendido' ? b.formato : '',
     nota: resultado === 'perfil' ? [b.pIniciado ? 'perfil iniciado' : '', b.pVerif ? 'verificación solicitada' : ''].filter(Boolean).join(', ') : b.notaTxt,
     encuesta1: resultado === 'no' && b.enc1 !== ENC1[0] ? b.enc1 : '', encuesta2: resultado === 'no' && b.enc2 !== ENC2[0] ? b.enc2 : '', encuesta3: resultado === 'no' ? b.enc3 : '',
-    nfcNota: b.nfc ? b.nfcNota : ''
+    nfcNota: b.nfc ? b.nfcNota : '',
+    // columnas nuevas de LinkPoint: van AL FINAL, en el mismo orden que COLS del puente
+    vendedor: YO.nombre, equipo: YO.equipo, comuna: comunaDe(l),
+    trato: sondeo ? b.trato : '', recibimiento: sondeo ? b.recibimiento : '', gente: sondeo ? b.gente : '',
+    antiguedad: b.antiguedad, horaTranquila: b.horaTranquila, rasgos: b.rasgos,
+    version: resultado === 'vendido' ? b.version : ''
   });
   toast({vendido: 'Venta guardada. Control agendado para ' + DIAS_CONTROL + ' días más.', volver: 'Agendado. Aparecerá en Hoy ese día.', no: 'Guardado. El motivo se suma al resumen.', perfil: 'Seguimiento guardado.', control: 'Control guardado.'}[resultado]);
+  if (S.rutaId) return volver(); // si venía de una ruta, sigue con el próximo local de la ruta
   ir(resultado === 'control' ? 'resumen' : 'locales');
 }
+function volver() { S.localId = null; S.paso = null; S.diag = false; render(); window.scrollTo(0, 0); }
+
+// la comuna de la visita: la de la zona bajada; si no se sabe (lista original o "cerca de mí"), la que dijo la persona
+const comunaDe = l => (l.zona && !/^Cerca/.test(l.zona) ? l.zona : '') || YO.comuna || '';
 
 function descargarCSV() {
-  const cols = ['fecha', 'local', 'familia', 'tipo', 'direccion', 'resultado', 'motivo', 'volverFecha', 'volverHora', 'quien', 'notaGoogle', 'resenas', 'perfil', 'nfc', 'cantidad', 'precio', 'formato', 'nota', 'localId', 'encuesta1', 'encuesta2', 'encuesta3', 'nfcNota'];
+  const cols = ['fecha', 'local', 'familia', 'tipo', 'direccion', 'resultado', 'motivo', 'volverFecha', 'volverHora', 'quien', 'notaGoogle', 'resenas', 'perfil', 'nfc', 'cantidad', 'precio', 'formato', 'nota', 'localId', 'encuesta1', 'encuesta2', 'encuesta3', 'nfcNota',
+    'vendedor', 'equipo', 'comuna', 'trato', 'recibimiento', 'gente', 'antiguedad', 'horaTranquila', 'rasgos', 'version'];
   const celda = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   // ";" como separador y una marca inicial (BOM) para que Excel en español lo abra bien con tildes
   const txt = '﻿' + [cols.join(';')].concat(Store.datos.visitas.map(v => cols.map(c => celda(v[c])).join(';'))).join('\r\n');
@@ -524,7 +768,31 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.tab) return ir(d.tab);
   if (d.abrir) return abrir(d.abrir);
-  if (d.paso !== undefined) { S.paso = d.paso || null; return render(); }
+  if (d.paso !== undefined) {
+    S.paso = d.paso || null;
+    if (S.paso === 'vendido') { // parte con lo que recomienda "Qué ofrecerle"; se puede cambiar
+      const l = LOC[S.localId], o = oferta(l, S.b, situacion(mezcla(l), !!mezcla(l).rival));
+      if (!S.b.formato) S.b.formato = o.formato; if (!S.b.version) S.b.version = o.version;
+    }
+    return render();
+  }
+  if (d.volver) return volver();
+  if (d.escala) { const [f, n] = d.escala.split(':'); S.b[f] = S.b[f] === n ? '' : n; return render(); }
+  if (d.rasgo) { const r = new Set(String(S.b.rasgos || '').split(', ').filter(Boolean)); r.has(d.rasgo) ? r.delete(d.rasgo) : r.add(d.rasgo); S.b.rasgos = RASGOS.filter(t => r.has(t)).join(', '); return render(); }
+  if (d.yo) { editarYo(); S.tab = 'hoy'; S.localId = null; return render(); }
+  if (d.guardarYo) {
+    const n = (S.b.yoNombre || '').trim(); if (!n) return toast('Falta tu nombre.');
+    YO = {nombre: n, equipo: (S.b.yoEquipo || '').trim() || n, comuna: (S.b.yoComuna || '').trim()};
+    try { localStorage.setItem(CLAVE_YO, JSON.stringify(YO)); } catch (e) {}
+    S.editYo = false; S.b = {}; render(); return toast('Listo, ' + n + '.');
+  }
+  if (d.ruta) { S.rutaId = d.ruta; S.localId = null; render(); return window.scrollTo(0, 0); }
+  if (d.armar) return armarRuta();
+  if (d.cerrarRuta) {
+    const r = Store.datos.rutas.find(x => x.id === d.cerrarRuta); if (!r) return;
+    Store.guardarRuta(Object.assign({}, r, {estado: 'cerrada'})); toast('Ruta cerrada. Los locales que faltaban quedan libres.'); return ir('rutas');
+  }
+  if (d.ver) { S.ver = d.ver; return render(); }
   if (d.diag !== undefined) { S.diag = !!d.diag; render(); return window.scrollTo(0, 0); }
   if (d.motivo) { S.b.motivo = d.motivo; return render(); }
   if (d.google) return pedirGoogle();
@@ -573,7 +841,9 @@ document.addEventListener('input', e => {
   if (t.dataset.f) S.b[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value;
 });
 document.addEventListener('change', e => { // al salir de estos campos se redibuja para actualizar la comparación y los botones
-  if (S.localId && ['resenas', 'perfil', 'nota', 'nfc'].includes(e.target.dataset.f)) render();
+  if (S.localId && ['resenas', 'perfil', 'nota', 'nfc', 'antiguedad'].includes(e.target.dataset.f)) render();
+  if (e.target.id === 'r-n') { S.rN = +e.target.value; }
+  if (e.target.id === 'r-fam') { S.rFam = e.target.value; }
   if (e.target.id === 'g-f') { S.gf = e.target.value; render(); }
   if (e.target.id === 'g-s') { S.gs = e.target.value; render(); }
 });
@@ -582,7 +852,12 @@ Store.cargar(); cargarGuiones(); indexar(); render(); aviso();
 // Las listas de comunas guardadas en el teléfono se leen aparte porque tardan un poco más.
 if (window.indexedDB) IDB.todas().then(zs => { (zs || []).forEach(z => ZONAS[z.nombre] = z); indexar(); if (!S.localId && !S.agregando) render(); }).catch(() => {});
 // Al abrir: primero sube lo pendiente y después trae lo que haya en la hoja (por si se usó otro teléfono).
-if (Store.cfg) Store.sincronizar().then(() => Store.error ? null : Store.bajar()).then(() => { if (!S.localId && !S.agregando) render(); }).catch(() => {});
+if (Store.cfg) Store.sincronizar().then(() => Store.error ? null : Store.bajar()).then(() => {
+  if (!S.localId && !S.agregando && !S.editYo) render();
+  // si hay textos base nuevos (ej. "Qué ofrecerle"), se suman a la pestaña Guiones sin tocar lo editado
+  const hay = new Set((Store.datos.guiones || []).map(g => g.clave));
+  if ((window.GUIONES_BASE || []).some(g => !hay.has(g[0]))) Store.enviarGuiones();
+}).catch(() => {});
 window.addEventListener('online', () => Store.sincronizar());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) Store.sincronizar(); });
 })();

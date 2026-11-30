@@ -59,6 +59,8 @@ h2{font-family:var(--display);font-size:17px;margin:0;text-wrap:balance}
 .item:hover{border-color:var(--brand)}
 .row>.item.grow{flex:1;width:auto;min-width:0}
 .row.nowrap{flex-wrap:nowrap}
+.opts.escala .opt b{margin-right:4px}
+a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none}
 .item strong{font-weight:600;min-width:0}
 .dist{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;white-space:nowrap}
 .rating{font-variant-numeric:tabular-nums;color:var(--star);font-weight:600;white-space:nowrap}
@@ -103,7 +105,7 @@ th,td{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line)}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 nav{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);z-index:5;
   padding:0 max(8px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(8px,env(safe-area-inset-left,0px))}
-nav div{max-width:460px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+nav div{max-width:460px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr)}
 .quote{background:var(--brand-soft);border-radius:10px;padding:12px 14px;font-size:15px}
 .quote p{margin:0 0 8px} .quote p:last-child{margin:0}
 .card>p{margin:0}
@@ -114,7 +116,7 @@ nav button{background:none;border:0;color:var(--muted);padding:9px 2px 8px;font-
   display:flex;flex-direction:column;align-items:center;gap:3px}
 nav button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button[aria-current="page"]{color:var(--brand)}
-nav button svg{padding:3px 14px;box-sizing:content-box;border-radius:999px}
+nav button svg{padding:3px 10px;box-sizing:content-box;border-radius:999px}
 nav button[aria-current="page"] svg{background:var(--brand-soft)}
 .stat b{color:var(--brand)}
 .btn{min-height:46px}
