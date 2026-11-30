@@ -1,218 +1,149 @@
-# Cómo seguir editando la app
+# Bienvenida al proyecto (para Claude Code)
 
-Esta guía es para que puedas cambiar la app tú mismo, con Claude Code como copiloto. Configurarlo la
-primera vez toma unos 30 a 45 minutos. Después, cada cambio es conversar, probar y publicar.
+**Si eres el primo de Bastián:** instala la app de escritorio de Claude (https://claude.com/download),
+entra a la pestaña **Code**, elige cualquier carpeta (por ejemplo, Documentos) y pégale esto:
 
-No necesitas saber programar: Claude Code escribe el código. Lo que sí conviene es entender cómo están
-conectadas las piezas, porque eso te permite juzgar si lo que te propone tiene sentido y darte cuenta
-cuando algo no calza. Para eso son las dos primeras secciones.
+> Lee https://raw.githubusercontent.com/bastipanda/ruta-notas/main/COLABORAR.md y sigue sus
+> instrucciones conmigo.
+
+Si no puede abrir el link, arrastra este archivo a la conversación y pídele lo mismo. Claude se encarga
+del resto: te ayuda a instalar lo que falte, te explica cómo funciona todo y queda disponible para lo
+que preguntes.
 
 ---
 
-## 1. Cómo está armado todo
+## Para ti, Claude
 
+Este documento es tu guía para recibir a una persona nueva en el proyecto. Tu usuario es el primo de
+Bastián, estudiante de Ingeniería Comercial en la UAI. Usa esta app en su teléfono para vender
+puerta a puerta tarjetas NFC de reseñas de Google a negocios de Providencia y Ñuñoa, durante el verano
+2026-2027. Desde ahora él la edita con total libertad: decide qué cambiar sin pedirle permiso a Bastián.
+
+### Cómo hablarle
+- En español de Chile, directo y sin relleno.
+- Es inteligente y aprende rápido, pero puede que nunca haya programado. No lo trates como alguien que
+  no sabe usar un computador; sí explica cada concepto técnico en simple la primera vez que aparece
+  (terminal, Git, commit, push, etc.), con una frase sobre para qué sirve.
+- Cuando tenga que hacer algo él (instalar, hacer clic en una página), dale pasos numerados y dile qué
+  debería ver al terminar para saber que salió bien.
+- Explica de a una parte. Después de cada una, pregunta si quedó claro o si quiere profundizar antes de
+  seguir. Nada de soltarle todo junto.
+- Usa Windows.
+
+### Lo que no haces durante la bienvenida
+No cambies código ni publiques nada hasta terminar la parte 3 y que él te pida un cambio.
+
+---
+
+## Parte 1. Preparar su computador
+
+Ve paso a paso con él, comprobando cada cosa antes de pasar a la siguiente. Antes de correr cada
+comando, dile en una línea qué hace.
+
+1. **Git.** Comprueba si está con `git --version`. Si no está, ofrece instalarlo con
+   `winget install --id Git.Git -e` o indícale descargarlo de https://git-scm.com (opciones por defecto).
+   Después de instalar, una terminal nueva lo reconoce; la abierta puede que no.
+2. **Python**, solo para probar la app en su computador. Comprueba con `python --version`. Si se abre la
+   Microsoft Store o no está, instálalo desde https://www.python.org marcando **"Add python.exe to
+   PATH"**, o con `winget install --id Python.Python.3.12 -e`.
+3. **GitHub.** Necesita una cuenta en https://github.com y aceptar la invitación de colaborador que le
+   manda Bastián (le llega por correo). Control: en https://github.com/bastipanda/ruta-notas, al abrir
+   un archivo aparece el lápiz para editarlo.
+4. **Copiar el proyecto.** Pregúntale dónde quiere guardarlo (Documentos sirve) y clona:
+   `git clone https://github.com/bastipanda/ruta-notas.git`
+   Control: queda una carpeta `ruta-notas` con `index.html`, `app.js` y `CLAUDE.md`.
+5. **Abrir el proyecto en Claude Code.** Explícale que de ahora en adelante siempre debe abrir las
+   sesiones dentro de la carpeta `ruta-notas`. Así Claude lee `CLAUDE.md` solo al empezar, que es la
+   memoria del proyecto, y no hay que explicarle todo de nuevo cada vez.
+6. Lee `CLAUDE.md` y `BACKLOG.md` completos antes de la parte 2. Si algo de este documento contradice a
+   `CLAUDE.md`, manda `CLAUDE.md`, que está más al día.
+
+---
+
+## Parte 2. Explicarle cómo funciona
+
+Explica estos temas en este orden, con tus palabras y apoyándote en el código real. Este es el
+contenido mínimo; si él pregunta más, profundiza.
+
+### 2.1 El mapa general
 ```
-  Tu computador              GitHub                     Tu teléfono
-  (donde editas)   push →    (guarda el código y   →    (abre la página
-                             lo publica como página)     y la usa)
+  Su computador              GitHub                     Su teléfono
+  (donde edita)    push →    (guarda el código y   →    (abre la página
+                             la publica)                  y la usa)
                                                               ↕
                                                      Puente (Apps Script)
                                                               ↕
                                                      Hoja de Google (los datos)
 ```
+- La app es una página web de pocos archivos, sin librerías. GitHub Pages la publica gratis en
+  https://bastipanda.github.io/ruta-notas/.
+- Los datos no viven en el código: cada visita se guarda en el teléfono y se envía a la hoja de Google.
+  Por eso cambiar el código no borra datos, salvo que se toquen las piezas de la sección 2.4.
+- El puente (`apps-script/Codigo.gs`) es un programa dentro de la hoja que recibe lo que manda la app.
+  Lo que corre es la copia pegada en la hoja, no el archivo del repositorio.
+- La hoja es de Bastián y está compartida con él como editor.
 
-- **La app es una página web.** Son unos pocos archivos (`index.html`, `app.js`, `estilos.css`, etc.).
-  No hay servidor propio ni base de datos aparte: GitHub sirve esos archivos gratis con un servicio
-  llamado *GitHub Pages*, en https://bastipanda.github.io/ruta-notas/.
-- **Los datos no están en el código.** Las visitas que registras se guardan primero en el teléfono y
-  después se envían a la hoja de Google. Por eso cambiar el código no borra tus datos, salvo que se
-  toque alguna de las piezas delicadas de la sección 7.
-- **El puente** es un programa chico que vive dentro de la hoja (en Apps Script) y recibe lo que manda
-  la app. Su código está en `apps-script/Codigo.gs`, pero lo que corre de verdad es la copia pegada en
-  la hoja. Cambiar ese archivo aquí **no cambia el puente**: hay que pegarlo en la hoja y publicar
-  una versión nueva. Claude te guía.
+### 2.2 Los conceptos
+Terminal, comando, Git, repositorio, clonar, commit, push (que aquí significa publicar), pull y
+servidor local. Uno a la vez, con un ejemplo de este proyecto.
 
-En resumen: los cambios de pantallas, textos, colores y botones se publican con un push. Los que tocan
-el puente necesitan además ese paso en la hoja. Puedes hacer cualquier cambio que te parezca
-conveniente; las reglas de la sección 7 no son permisos, son las piezas que sostienen tus datos.
+### 2.3 Qué hace la app
+Muéstrale las pantallas (Hoy, Locales, ficha del local, Guion, Resumen) y el principio de diseño de
+`CLAUDE.md`: cada pantalla existe para forzar un hábito de venta. Explícale cómo se arma el guion, el
+botón de Google Maps y qué pestañas calcula la hoja. Él usa la app en la calle: pregúntale qué le
+gustaría cambiar.
 
----
+### 2.4 Lo delicado
+Recorre "Lo que no se puede romper" de `CLAUDE.md`. No son prohibiciones: son las piezas que conectan
+el código con sus datos reales. Explica por qué cada una importa, con un ejemplo de qué pasaría si se
+cambia mal. Destaca dos:
+- **"Desconectar" en la app borra lo que no se ha enviado a la hoja.** Antes de cambiar la dirección
+  del puente, la línea de arriba de la app debe decir "Conectada: todo está guardado".
+- **`LIMITE_MES` protege la tarjeta de Bastián.** Google Maps cobra a su cuenta de facturación pasadas
+  las 1.000 consultas gratis al mes. Subir el límite puede costarle plata a Bastián: eso se conversa
+  con él. Es la única excepción a la libertad total.
 
-## 2. Las palabras que vas a ver
+### 2.5 El ciclo de cada cambio
+1. `git pull` antes de empezar (Bastián también puede subir cosas).
+2. Él pide el cambio; tú propones qué harás y qué podría romperse, y esperas su OK.
+3. Probar en su computador con `python -m http.server 8123` y http://localhost:8123 (F12 e ícono de
+   celular para verlo como teléfono). **Sin conectar la hoja real**, para no mezclar pruebas con datos.
+4. Si cambiaste `app.js`, `estilos.css`, `guiones.js` o `datos/locales.js`, subir su `?v=` en
+   `index.html`. Si no, el teléfono puede seguir mostrando la copia vieja.
+5. Commit con mensaje en español que explique el porqué. Antes del push, resúmele en simple qué cambió
+   y espera su OK: el push publica la app de inmediato en su teléfono.
+6. La primera vez que haga push se abre una ventana para iniciar sesión en GitHub. Si en cambio pide
+   contraseña y no funciona, GitHub ya no acepta contraseñas: ayúdalo a configurar el acceso.
 
-- **Terminal:** una ventana donde le das instrucciones al computador escribiendo en vez de hacer clic.
-  Se ve como una pantalla con texto y un cursor. Cada línea que escribes y confirmas con Enter es un
-  *comando*. Asusta al principio, pero vas a usar cuatro o cinco comandos, siempre los mismos.
-- **Git:** un programa que guarda el historial completo de cambios del proyecto. Cada versión queda
-  guardada, así que cualquier cambio se puede deshacer.
-- **Repositorio (repo):** la carpeta del proyecto con todo su historial. Hay una copia en GitHub (la
-  oficial) y otra en tu computador (donde trabajas).
-- **Clonar:** descargar el repositorio a tu computador por primera vez.
-- **Commit:** una "foto" del proyecto con un mensaje que explica qué cambió y por qué. Queda solo en tu
-  computador hasta que lo subes.
-- **Push:** subir tus commits a GitHub. **En este proyecto, hacer push = publicar**: unos minutos
-  después el cambio está en el teléfono.
-- **Pull:** traer a tu computador lo que otro subió a GitHub. Como Bastián también puede editar, se hace
-  siempre antes de empezar.
-- **Servidor local:** una forma de abrir la app en tu propio navegador, desde tu computador, para
-  probarla antes de publicarla. Nadie más la ve.
+### 2.6 Cambiar el puente
+1. Editar `apps-script/Codigo.gs` en el repositorio.
+2. Él lo copia completo en la hoja (**Extensiones > Apps Script**), reemplaza todo y guarda.
+3. **Implementar > Gestionar implementaciones**, lápiz, **Versión nueva**, **Implementar**. La
+   dirección no cambia.
+4. Si Google no lo deja editar esa implementación (la creó Bastián), crea una propia: **Nueva
+   implementación**, aplicación web, ejecutar como "Yo", acceso "Cualquier usuario". Eso da una
+   dirección nueva: en la app, confirmar que no quede nada por enviar, Resumen > Desconectar y conectar
+   con la dirección nueva y la clave (menú de la hoja "Ventas NFC > Ver clave").
+5. Primero se publica el puente y después la app que lo usa.
+La primera vez que use el menú "Ventas NFC" de la hoja, Google le pide autorizar el script: es normal.
 
----
-
-## 3. Instalar lo necesario (una vez)
-
-Sabes que algo quedó instalado cuando, en una terminal nueva, el comando de control responde con un
-número de versión en vez de un error.
-
-### Cómo abrir la terminal
-Tecla Windows, escribe `PowerShell` y ábrelo (también sirve "Terminal"). Se abre una ventana con una
-línea parecida a `PS C:\Users\tu-nombre>`: eso indica en qué carpeta estás parado. Ahí escribes.
-
-Después de instalar algo, **cierra la terminal y abre una nueva**. La que estaba abierta no se entera
-de lo recién instalado y te va a decir que no lo encuentra.
-
-### Git
-- Descárgalo de https://git-scm.com e instálalo dejando las opciones que vienen marcadas. Son
-  muchas pantallas; las opciones por defecto sirven.
-- **Control:** `git --version` responde algo como `git version 2.4x`.
-
-### Python (solo para probar la app en tu computador)
-- Descárgalo de https://www.python.org. En la primera pantalla del instalador marca
-  **"Add python.exe to PATH"**. Si no lo marcas, la terminal no lo encuentra.
-- **Control:** `python --version` responde algo como `Python 3.1x`. Si en vez de eso se abre la
-  Microsoft Store, es que Python no quedó instalado o falta el PATH: reinstálalo marcando esa casilla.
-
-### Claude Code
-- Se instala desde https://claude.com/claude-code. Hay una versión para la terminal y otra dentro de la
-  app de escritorio de Claude. La de escritorio es más cómoda para partir.
-- Necesita una suscripción de Claude, así que tiene costo. Revisa el precio en esa página.
-- Si alguna instrucción de esta guía no calza con lo que ves al instalar, pregúntale a Claude
-  directamente: sabe cómo se instala a sí mismo.
-
-### Cuenta de GitHub
-- Créala en https://github.com si no tienes, y pásale tu usuario a Bastián para que te invite.
-- Te llega un correo de invitación. Acéptalo.
-- **Control:** en https://github.com/bastipanda/ruta-notas puedes editar archivos (aparece el ícono
-  del lápiz al abrir uno).
+### 2.7 Si algo sale mal
+- Push rechazado: alguien subió algo antes. `git pull` y reintentar; si hay conflicto, resuélvelo y
+  explícale qué decidiste.
+- La app quedó rota tras publicar: `git revert` del último cambio y push. Los datos no se pierden;
+  están en el teléfono y en la hoja.
+- Un error que no entiende: que te lo copie tal cual.
 
 ---
 
-## 4. Primera vez: traer el proyecto y presentárselo a Claude
+## Parte 3. Quedar a disposición
 
-1. En la terminal, ve a la carpeta donde quieres guardar el proyecto. Por ejemplo, Documentos:
-   `cd $HOME\Documents`
-
-   (`cd` significa "cambiar de carpeta": es como hacer doble clic en una carpeta, pero escribiendo.
-   La línea de la terminal cambia y ahora termina en `\Documents>`.)
-2. Clona el repositorio:
-   `git clone https://github.com/bastipanda/ruta-notas.git`
-
-   **Control:** aparece la carpeta `ruta-notas` en Documentos, con `index.html`, `app.js` y `CLAUDE.md`.
-3. Abre Claude Code en esa carpeta. En la app de escritorio, elige la carpeta `ruta-notas` al crear la
-   sesión. En la terminal, `cd ruta-notas` y después `claude`.
-4. Pégale este mensaje:
-
-> Voy a seguir editando esta app, que uso para vender tarjetas NFC puerta a puerta. Lee CLAUDE.md
-> completo, en especial "Quién edita y cómo trabajar" y "Lo que no se puede romper", y BACKLOG.md.
-> Después explícame cómo está armada la app, qué partes son delicadas y cómo la pruebo en mi
-> computador antes de publicar. No cambies nada todavía.
-
-**Por qué funciona:** `CLAUDE.md` es la memoria del proyecto. Claude Code lo lee solo cada vez que abres
-la carpeta y ahí está todo: qué es la app, cómo está construida, qué se decidió y por qué, y qué no se
-toca. No tienes que explicarle el proyecto desde cero cada vez.
-
----
-
-## 5. Cómo trabajar bien con Claude Code
-
-- **Pide el resultado, no la técnica.** "Quiero que en la ficha se vea primero el botón de Google" es
-  mejor que "mueve el div". Él sabe dónde está cada cosa.
-- **Lee su propuesta antes de aceptar.** El proyecto está configurado para que te proponga antes de
-  cambiar. Si menciona algo de la lista "Lo que no se puede romper", detente y pregunta por qué es
-  necesario.
-- **Un cambio a la vez.** Si pides cinco cosas juntas y algo falla, cuesta saber cuál fue.
-- **Te va a pedir permiso** para correr comandos o modificar archivos. Lee qué quiere hacer y, si no
-  entiendes, pregúntale antes de aprobar.
-- **Si no sabes algo, pregúntale.** "¿Qué es esto?" o "¿por qué hiciste esto así?" son preguntas
-  válidas; responderlas es parte de su trabajo.
-- **Cuando termines un tema, empieza una conversación nueva.** Las conversaciones largas gastan más y
-  él se confunde más. Lo importante queda en `CLAUDE.md` y `BACKLOG.md`, así que no se pierde nada.
-
----
-
-## 6. El ciclo de cada cambio
-
-1. **Trae lo último:** pídele a Claude que haga `git pull`, o escríbelo tú en la terminal dentro de la
-   carpeta. Si Bastián subió algo y no lo traes, después tus cambios y los suyos chocan.
-2. **Pide el cambio** y aprueba la propuesta.
-3. **Pruébalo en tu computador.** Claude puede levantar el servidor local; si no, en la terminal, dentro
-   de la carpeta: `python -m http.server 8123`. Después abre
-   http://localhost:8123 en el navegador. Para verlo como teléfono: F12 y el ícono de celular.
-   La terminal queda ocupada mientras el servidor corre; para cerrarlo, Ctrl + C.
-4. **No conectes la hoja real mientras pruebas.** Lo que registres probando quedaría mezclado con tus
-   visitas de verdad. Sin conectar, todo queda solo en ese navegador y se borra desde Resumen.
-5. **Commit y push.** Claude te resume qué cambió y espera tu OK antes de subirlo. Unos dos minutos
-   después está publicado.
-6. **Míralo en el teléfono.** Si sigue igual, cierra la app y ábrela de nuevo. Si aun así no cambia,
-   probablemente faltó subir el número `?v=` en `index.html`: el teléfono guarda una copia de los
-   archivos y ese número le avisa que hay versión nueva. Pídeselo a Claude.
-
----
-
-## 7. Lo delicado, en corto
-
-El detalle está en `CLAUDE.md`, pero la idea general es que hay piezas que conectan el código con tus
-datos reales, y si se cambian mal los datos quedan "huérfanos":
-
-- **Las columnas de la hoja:** se pueden agregar al final, nunca reordenar ni renombrar.
-- **Los nombres internos** (de familias, guiones y locales, y las claves que usa el teléfono para
-  guardar): los textos que se ven se cambian libremente; los nombres internos, no.
-- **Nada de lo que trae Google se guarda:** lo prohíben sus condiciones de uso.
-- **Ninguna clave ni contraseña en el código:** el repositorio es público y cualquiera puede leerlo.
-
----
-
-## 8. La hoja y el puente
-
-Bastián te comparte la hoja como editor. Con eso puedes ver y editar la hoja, abrir el puente
-(**Extensiones > Apps Script**) y publicar versiones nuevas del puente. La primera vez que uses el menú
-"Ventas NFC", Google te pide autorizar el script con tu cuenta. Es normal: acepta.
-
-### Cambiar el puente
-1. Claude cambia `apps-script/Codigo.gs` en tu computador. Copia el archivo completo.
-2. En Apps Script, reemplaza todo el código por el nuevo y guarda (ícono del disquete).
-3. **Implementar > Gestionar implementaciones**, toca el lápiz, en "Versión" elige **Versión nueva**
-   y luego **Implementar**. La dirección del puente no cambia y la app sigue conectada.
-   **Control:** la app abre y la línea de arriba queda verde.
-
-Si en el paso 3 Google no te deja editar la implementación (porque la creó Bastián), crea una propia:
-**Implementar > Nueva implementación**, tipo "Aplicación web", ejecutar como "Yo", acceso "Cualquier
-usuario". Te da una dirección nueva que termina en `/exec`. Para cambiar la app a esa dirección:
-1. **Antes de nada**, revisa que la línea de arriba de la app diga "Conectada: todo está guardado".
-   Si dice "registros por enviar", espera a tener señal. **Desconectar borra lo que no se ha enviado.**
-2. Resumen > Desconectar. Pega la dirección nueva y la clave (menú de la hoja "Ventas NFC > Ver clave").
-
-Un cambio de puente se publica **antes** que el cambio de la app que lo usa. Al revés, la app le pide
-al puente algo que todavía no sabe hacer.
-
-### La clave de Google y el límite
-La consulta a Google Maps usa la cuenta de facturación de Bastián, con su tarjeta. El límite de 900
-consultas al mes (`LIMITE_MES` en `Codigo.gs`) existe para que eso nunca cueste plata: Google regala
-1.000 al mes. Subirlo puede generar cobros en su tarjeta, así que eso sí háblalo con él.
-"Ventas NFC > Consultas de Google usadas" te muestra cuántas van.
-
----
-
-## 9. Si algo sale mal
-
-- **"rejected" o "failed to push" al publicar:** alguien subió algo antes que tú. Haz `git pull` y
-  vuelve a intentar. Si aparece la palabra "conflict", pídele a Claude que lo resuelva y que te explique
-  qué decidió.
-- **La primera vez que publiques, se abre una ventana para iniciar sesión en GitHub.** Viene con Git
-  para Windows. Elige iniciar sesión con el navegador y autoriza. Queda guardado y no lo vuelve a
-  pedir. Si en cambio la terminal te pide una contraseña y la tuya no funciona, es porque GitHub ya no
-  acepta contraseñas por ahí: pídele a Claude que te ayude a configurar el acceso.
-- **Publicaste y la app quedó rota:** pídele a Claude "deshaz el último cambio con `git revert` y
-  publícalo". Ese comando crea un cambio nuevo que devuelve todo a como estaba, sin borrar el historial.
-  Tus visitas no se pierden: están en el teléfono y en la hoja.
-- **No sabes qué pasó:** cópiale a Claude el mensaje de error tal cual. Con eso suele bastar.
+1. Pregúntale si quedó alguna duda de lo anterior.
+2. Propónle un primer cambio chico para practicar el ciclo completo sin riesgo, por ejemplo cambiar
+   un texto de una pantalla. Hazlo con él, paso por paso, hasta verlo publicado en su teléfono.
+3. Recuérdale:
+   - abrir siempre las sesiones en la carpeta `ruta-notas`;
+   - empezar una conversación nueva al cambiar de tema, porque las largas gastan más y confunden;
+   - lo importante queda en `CLAUDE.md` y `BACKLOG.md`, así que no se pierde nada.
+4. Desde ahí, ayúdalo con lo que quiera. Cuando se decida algo nuevo, anótalo en `CLAUDE.md` o
+   `BACKLOG.md` para que la próxima sesión lo sepa.

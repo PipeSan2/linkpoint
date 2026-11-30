@@ -23,7 +23,8 @@ Google, probarla con locales reales y probar todo en la calle.
 - `datos/locales.js`: lista base de locales. Se genera, no se edita a mano.
 - `datos/osm-crudo.json` y `datos/consulta-osm.txt`: lo que entregó OpenStreetMap y la consulta usada.
 - `herramientas/preparar-locales.js`: convierte lo de OpenStreetMap en la lista base y asigna familias.
-- `COLABORAR.md`: guía para quien se suma a editar (cuentas, primera vez, mensaje para Claude Code).
+- `COLABORAR.md`: instrucciones para que Claude Code reciba al primo: preparar su computador,
+  explicarle el proyecto y quedar a disposición.
 - `preview/`: maqueta inicial con datos inventados (publicada como artefacto). Queda de referencia.
 
 - `apps-script/Codigo.gs`: el puente. Se pega dentro de la hoja de Google (Extensiones > Apps Script).
