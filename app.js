@@ -810,13 +810,13 @@ const total = t => Object.values(t).reduce((a, b) => a + b, 0);
 // Planes por etapas (escala de elegibilidad): se parte por lo que mejor respondió en terreno y se avanza
 // cuando el plan se agota. Las comunas del grupo + Providencia son el núcleo; después, polos cerca de metro.
 const PLANES = [
-  {k: 'A', nombre: 'Núcleo validado', por: 'Las comunas con mejor recibimiento en terreno (80% o más receptivos).', semanas: 'Semanas 1 y 2',
+  {k: 'A', nombre: 'Núcleo validado', por: 'Las comunas con mejor recibimiento en terreno (80% o más receptivos).',
     puntos: [['comuna', 'Peñalolén'], ['comuna', 'Colina']]},
-  {k: 'B', nombre: 'Núcleo ampliado', por: 'La Reina y Providencia, cerca del metro (Línea 1).', semanas: 'Semanas 2 y 3',
+  {k: 'B', nombre: 'Núcleo ampliado', por: 'La Reina y Providencia, cerca del metro (Línea 1).',
     puntos: [['comuna', 'La Reina'], ['metro', 'Manuel Montt', 'Providencia'], ['metro', 'Pedro de Valdivia', 'Providencia'], ['metro', 'Los Leones', 'Providencia']]},
-  {k: 'C', nombre: 'Ajustado', por: 'Las Condes solo en comercio de calle (no paseos ni sucursales, donde nadie decide) y Ñuñoa.', semanas: 'Semana 4',
+  {k: 'C', nombre: 'Ajustado', por: 'Las Condes solo en comercio de calle (no paseos ni sucursales, donde nadie decide) y Ñuñoa.',
     puntos: [['metro', 'Manquehue', 'Las Condes'], ['metro', 'Los Dominicos', 'Las Condes'], ['metro', 'Ñuñoa', 'Ñuñoa'], ['metro', 'Plaza Egaña', 'Ñuñoa']]},
-  {k: 'D', nombre: 'Expansión cerca de metro', por: 'Polos comerciales lejanos para completar las horas, a pasos de una estación.', semanas: 'Semanas 5 y 6',
+  {k: 'D', nombre: 'Expansión cerca de metro', por: 'Polos comerciales lejanos para completar las horas, a pasos de una estación.',
     puntos: [['metro', 'Santa Lucía', 'Santiago'], ['metro', 'Patronato', 'Recoleta'], ['metro', 'San Miguel', 'San Miguel'], ['metro', 'Bellavista de La Florida', 'La Florida'], ['metro', 'Plaza de Maipú', 'Maipú'], ['metro', 'Plaza de Puente Alto', 'Puente Alto']]}
 ];
 const comunasPlan = p => [...new Set(p.puntos.map(x => x[0] === 'comuna' ? x[1] : x[2]))];
@@ -908,7 +908,7 @@ function vPlan() {
   const est = PLANES.map(estadoPlan), activo = PLANES.findIndex((p, i) => !est[i].agotado);
   h += `<h2>Planes por etapas</h2><p class="sub">Se parte por el plan A y se pasa al siguiente cuando se agota: 15 o más visitas con menos de 40% receptivos, o menos de 20 locales libres en sus zonas. ${rubrosFoco() ? 'Rubros foco según el sondeo: <b>' + rubrosFoco().map(f => FAM[f]).join(', ') + '</b>.' : ''}</p>`;
   h += PLANES.map((p, i) => { const e = est[i];
-    return `<div class="card"><div class="row between"><h2>Plan ${p.k}: ${p.nombre}</h2>${i === activo ? chip(['En curso', 'c-brand']) : e.agotado ? chip(['Agotado', 'c-idle']) : chip([p.semanas, 'c-idle'])}</div>
+    return `<div class="card"><div class="row between"><h2>Plan ${p.k}: ${p.nombre}</h2>${i === activo ? chip(['En curso', 'c-brand']) : e.agotado ? chip(['Agotado', 'c-idle']) : ''}</div>
       <p class="sub">${p.por}</p>
       <p class="sub">${e.n} visitas${e.pct != null ? ' · ' + e.pct + '% receptivos' : ''}${e.bajadas ? ' · ' + e.libres + ' locales libres en ' + e.bajadas + ' zona(s) bajada(s)' : ''}</p>
       <div class="opts">${p.puntos.map(x => { const z = zonaDePunto(x), tiene = !!ZONAS[z];
