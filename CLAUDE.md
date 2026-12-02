@@ -29,6 +29,19 @@ Las 5 etapas quedaron hechas el 2026-11-30:
    (menos de 50 / 20 / sin reseñas) en Google cerca y en Locales (con reseñas anotadas o traídas en vivo).
    Requiere clave de Google en la hoja (menú LinkPoint > Clave de Google), de Felipe, con dos topes para
    que el costo sea cero: `LIMITE_MES` en el puente y cuotas diarias en la consola de Google Cloud.
+   **Plan** (pestaña nueva, 2026-12-01): meta de 30 h por persona a la semana (~6 h diarias, lunes a viernes;
+   traslados no cuentan), repartidas según la tabla del líder del grupo (`ACTIVIDADES`: venta 14, producción
+   4, personalización y chips 3, instalación 3, marketing y redes 3, postventa 1, reunión 2). Cada visita
+   guarda `minutos` (columna al final de `COLS`): el cronómetro corre desde que se abre la ficha hasta que se
+   guarda; si pasa de 90 min o falla, se usa `TIEMPO_VISITA`. Lo demás se registra a mano (acción `hora`,
+   pestaña "Horas", `COLS_HORA`) y el puente resume todo en "Resumen horas". El pronóstico (`pronostico()`,
+   supuestos en `SUPUESTOS_BASE`, editables por teléfono en `linkpoint-supuestos`) usa el sondeo del 30/11
+   (39% interesados, 54% personalizada) y supuestos a calibrar (35% de cierre, tiempos de armado, diseño,
+   instalación, tope y demora de impresión). Planes por etapas (`PLANES`, escala de elegibilidad): A
+   Peñalolén y Colina; B La Reina y Providencia; C Las Condes calle y Ñuñoa; D polos lejanos a 800 m de metro
+   (la estación se busca por nombre en OSM, `bajarMetro`). Un plan se agota con 15+ visitas y menos de 40%
+   receptivos, o con menos de 20 locales libres. Rutas: "Un día de venta" (14 h / 5 días ÷ min por visita),
+   filtro de rubros foco (60%+ receptivos con 3+ visitas) y tiempo estimado de la ruta.
 4. **Estadísticas**: Resumen muestra, con filtro grupo/equipo/yo, "% receptivo" (recibimiento 4 o 5) y
    promedios por familia, tipo, comuna, años, rasgos, integrante, equipo y hora, y qué se vendió. El puente
    escribe lo mismo en la pestaña "Sondeo".

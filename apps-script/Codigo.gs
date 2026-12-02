@@ -12,10 +12,16 @@
 const COLS = ['id','fecha','local','familia','tipo','direccion','resultado','motivo','volverFecha','volverHora','quien','notaGoogle','resenas','perfil','nfc','cantidad','precio','formato','nota','localId','encuesta1','encuesta2','encuesta3','nfcNota',
   // LinkPoint (2026-11-30): quién registró y el sondeo
   'vendedor','equipo','comuna','trato','recibimiento','gente','antiguedad','horaTranquila','rasgos','version',
-  'precioDispuesto']; // 2026-11-30: cuánto pagaría el local por el producto ($)
+  'precioDispuesto', // 2026-11-30: cuánto pagaría el local por el producto ($)
+  'minutos'];        // 2026-12-01: minutos en el local (cronómetro de la app; sin traslados)
 const COLS_LOCAL = ['id','n','fam','tipo','tipoN','dir','lat','lon',
   'creador','equipo','comuna','fecha']; // 2026-11-30: quién agregó el local a mano
 const COLS_RUTA = ['id','fecha','equipo','creador','zona','nombre','locales','estado'];
+// Registro de horas (pestaña Plan de la app): todo lo que no es visita a un local. Meta: 30 h por persona a la semana.
+const COLS_HORA = ['id','fecha','vendedor','equipo','actividad','minutos','nota'];
+const ACTIVIDADES = [['venta','Venta en terreno',14],['produccion','Producción y armado',4],['personalizacion','Personalización y programación',3],
+  ['instalacion','Instalación y entrega',3],['redes','Marketing y redes sociales',3],['postventa','Postventa y seguimiento',1],['reunion','Reunión, finanzas y registro',2]];
+const TIEMPO_VISITA = {no: 8, volver: 15, perfil: 15, vendido: 25, control: 5}; // si la visita no trae minutos
 const COLS_GUION = ['clave','para qué sirve','texto'];
 const DIAS_CONTROL = 21;
 // Google regala 1.000 consultas al mes de cada tipo. Este puente se detiene antes, para que nunca se cobre.
@@ -191,7 +197,8 @@ function prepararHoja() {
   hoja_('Locales agregados', COLS_LOCAL);
   hoja_('Guiones', COLS_GUION);
   hoja_('Rutas', COLS_RUTA);
-  ['Sondeo', 'Seguimiento', 'Rendición', 'Motivos', 'Casos', 'Encuesta'].forEach(function (n) { hoja_(n); });
+  hoja_('Horas', COLS_HORA);
+  ['Sondeo', 'Resumen horas', 'Seguimiento', 'Rendición', 'Motivos', 'Casos', 'Encuesta'].forEach(function (n) { hoja_(n); });
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('CLAVE')) p.setProperty('CLAVE', Utilities.getUuid().replace(/-/g, '').slice(0, 16));
   recalcular();
@@ -218,7 +225,7 @@ function doPost(e) {
   if (d.accion === 'google') return json_(google_(d));
   if (d.accion === 'cerca') return json_(cercaGoogle_(d));
   if (d.accion === 'todo') return json_({ok: true, google: {activo: !!PropertiesService.getScriptProperties().getProperty('GOOGLE_KEY'), quedan: quedan_()}, visitas: leer_('Visitas', COLS), locales: leer_('Locales agregados', COLS_LOCAL),
-    rutas: leer_('Rutas', COLS_RUTA),
+    rutas: leer_('Rutas', COLS_RUTA), horas: leer_('Horas', COLS_HORA),
     guiones: leer_('Guiones', COLS_GUION).map(function (g) { return {clave: g.clave, texto: g.texto}; })});
   if (d.accion === 'guiones') { // agrega solo los textos que la pestaña aún no tiene; lo ya editado aquí no se toca
     const g = hoja_('Guiones', COLS_GUION);
@@ -234,6 +241,7 @@ function doPost(e) {
     if (d.accion === 'visita') { agregar_('Visitas', COLS, d.dato); recalcular(); }
     else if (d.accion === 'local') agregar_('Locales agregados', COLS_LOCAL, d.dato);
     else if (d.accion === 'ruta') reemplazar_('Rutas', COLS_RUTA, d.dato);
+    else if (d.accion === 'hora') { agregar_('Horas', COLS_HORA, d.dato); recalcular(); }
     else return json_({ok: false, error: 'accion'});
   } finally { candado.releaseLock(); }
   return json_({ok: true});
@@ -411,6 +419,27 @@ function recalcular() {
   S.forEach(function (v) { if (v.resultado === 'vendido') { const k = (v.formato || '–') + ' · ' + (v.version || '–'); vend[k] = (vend[k] || 0) + (Number(v.cantidad) || 1); } });
   Object.keys(vend).forEach(function (k) { filasSondeo.push(['Vendido (formato · versión)', k, '', '', '', '', vend[k], '', '', '', '']); });
   escribir_('Sondeo', filasSondeo);
+
+  // Resumen horas: por semana e integrante, cada actividad contra la meta de 30 h. Venta en terreno sale de
+  // los minutos de cada visita (o el estimado si no los trae); lo demás, del registro de la pestaña Horas.
+  // Los registros externos (ext-) no traen tiempo y no se cuentan.
+  const hs = {};
+  const sumar = function (sem, quien, act, min) {
+    if (!quien) return;
+    const k = sem + '|' + quien, x = hs[k] || (hs[k] = {});
+    x[act] = (x[act] || 0) + min;
+  };
+  V.forEach(function (v) {
+    if (String(v.id).indexOf('ext-') === 0 || !v.fecha) return;
+    sumar(lunes_(v.fecha), v.vendedor, 'venta', Number(v.minutos) || TIEMPO_VISITA[v.resultado] || 10);
+  });
+  leer_('Horas', COLS_HORA).forEach(function (h) { if (h.fecha) sumar(lunes_(h.fecha), h.vendedor, h.actividad, Number(h.minutos) || 0); });
+  const filasHoras = Object.keys(hs).sort().reverse().map(function (k) {
+    const p = k.split('|'), x = hs[k];
+    const tot = ACTIVIDADES.reduce(function (a, ac) { return a + (x[ac[0]] || 0); }, 0);
+    return [p[0], p[1]].concat(ACTIVIDADES.map(function (ac) { return Math.round((x[ac[0]] || 0) / 6) / 10; }), [Math.round(tot / 6) / 10, 30, Math.round(tot / 60 / 30 * 100) + '%']);
+  });
+  escribir_('Resumen horas', [['Semana (lunes)', 'Integrante'].concat(ACTIVIDADES.map(function (ac) { return ac[1] + ' (meta ' + ac[2] + ' h)'; }), ['Total horas', 'Meta', '% de la meta'])].concat(filasHoras));
 
   // Casos: reseñas antes y después de cada venta
   const casos = [];

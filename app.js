@@ -23,6 +23,29 @@ const VERSIONES = ['Predeterminada (solo reseñas Google)', 'Personalizada'];
 // sin hora (ej. registros externos con solo la fecha) no se cuenta en ningún bloque
 const bloqueHora = f => { const t = String(f).slice(11, 13), h = +t; return !t || isNaN(h) ? '' : h < 12 ? HORAS[0] : h < 15 ? HORAS[1] : h < 18 ? HORAS[2] : HORAS[3]; };
 // Quién usa este teléfono: va en cada visita para saber quién registró qué. Se guarda aparte de las visitas.
+/* ---------- tiempo de trabajo (Plan) ----------
+   Meta: 30 h por persona a la semana, unas 6 h diarias de lunes a viernes. Los traslados no cuentan.
+   La distribución por actividad es la que propuso el líder del grupo (2026-12-01). */
+const ACTIVIDADES = [['venta', 'Venta en terreno', 14], ['produccion', 'Producción y armado', 4], ['personalizacion', 'Personalización y programación de chips', 3],
+  ['instalacion', 'Instalación, entrega y explicación', 3], ['redes', 'Marketing y redes sociales', 3], ['postventa', 'Postventa y seguimiento', 1], ['reunion', 'Reunión, finanzas y registro de horas', 2]];
+const ACT = Object.fromEntries(ACTIVIDADES.map(a => [a[0], a]));
+const META_SEMANA = 30, META_DIA = 6, DIAS = 5;
+// Minutos estimados de cada resultado de visita, cuando no hay cronómetro real (sin traslados)
+const TIEMPO_VISITA = {no: 8, volver: 15, perfil: 15, vendido: 25, control: 5};
+// Supuestos del pronóstico: los de terreno salen del sondeo del 30/11; el resto son estimaciones a calibrar.
+const SUPUESTOS_BASE = {minNo: 8, minInteres: 15, minSeguimiento: 10, minCierre: 25, interes: 39, conversion: 35, personalizada: 54, unidadesVenta: 1.3,
+  minArmado: 12, minProgramar: 3, minDiseno: 30, minInstalar: 20, demoraImpresion: 3, topeImpresion: 40, precio: 15000, integrantes: 8, semanas: 6};
+let SUP = (() => { try { return Object.assign({}, SUPUESTOS_BASE, JSON.parse(localStorage.getItem('linkpoint-supuestos') || '{}')); } catch (e) { return Object.assign({}, SUPUESTOS_BASE); } })();
+const minutosVisita = v => +v.minutos > 0 ? +v.minutos : (TIEMPO_VISITA[v.resultado] || 10);
+// Pronóstico por persona y semana: las 14 h de venta alcanzan para V visitas, donde cada visita pesa su
+// propio tiempo más, en promedio, el seguimiento de los interesados y el cierre de los que compran.
+function pronostico(s, conv) {
+  const i = s.interes / 100, c = conv / 100, venta = ACT.venta[2] * 60;
+  const porVisita = (1 - i) * s.minNo + i * s.minInteres + i * s.minSeguimiento + i * c * s.minCierre;
+  const visitas = venta / porVisita, interesados = visitas * i, ventas = interesados * c, unidades = ventas * s.unidadesVenta, personalizadas = ventas * s.personalizada / 100;
+  return {visitas, interesados, ventas, unidades, personalizadas, ingresos: ventas * s.precio,
+    minProduccion: unidades * s.minArmado, minPersonalizacion: personalizadas * s.minDiseno + unidades * s.minProgramar, minInstalacion: ventas * s.minInstalar};
+}
 const CLAVE_YO = 'linkpoint-yo';
 let YO = (() => { try { return Object.assign({nombre: '', equipo: '', comuna: ''}, JSON.parse(localStorage.getItem(CLAVE_YO) || '{}')); } catch (e) { return {nombre: '', equipo: '', comuna: ''}; } })();
 
@@ -52,11 +75,11 @@ function metros(a, b) { // distancia aproximada, suficiente para ordenar locales
    La dirección del puente y la clave se guardan solo en este navegador, nunca en el código. */
 const CLAVE = 'ventas-nfc-v1', CLAVE_CFG = 'ventas-nfc-cfg';
 const Store = {
-  datos: {visitas: [], locales: [], pend: [], guiones: [], rutas: []},
+  datos: {visitas: [], locales: [], pend: [], guiones: [], rutas: [], horas: []},
   cfg: null, ocupado: false, error: false,
   cargar() {
     try {
-      const t = localStorage.getItem(CLAVE); if (t) this.datos = Object.assign({visitas: [], locales: [], pend: [], guiones: [], rutas: []}, JSON.parse(t));
+      const t = localStorage.getItem(CLAVE); if (t) this.datos = Object.assign({visitas: [], locales: [], pend: [], guiones: [], rutas: [], horas: []}, JSON.parse(t));
       const c = localStorage.getItem(CLAVE_CFG); if (c) this.cfg = JSON.parse(c);
     } catch (e) { this.falla = true; }
   },
@@ -64,12 +87,13 @@ const Store = {
   guardarCfg() { try { this.cfg ? localStorage.setItem(CLAVE_CFG, JSON.stringify(this.cfg)) : localStorage.removeItem(CLAVE_CFG); } catch (e) {} },
   agregarVisita(v) { this.datos.visitas.push(v); if (this.cfg) this.datos.pend.push({accion: 'visita', dato: v}); this.guardar(); indexar(); this.sincronizar(); },
   agregarLocal(l) { this.datos.locales.push(l); if (this.cfg) this.datos.pend.push({accion: 'local', dato: l}); this.guardar(); indexar(); this.sincronizar(); },
+  agregarHora(h) { this.datos.horas.push(h); if (this.cfg) this.datos.pend.push({accion: 'hora', dato: h}); this.guardar(); this.sincronizar(); },
   guardarRuta(r) { // una ruta se crea y después cambia de estado (cerrada): se reemplaza por id
     const i = this.datos.rutas.findIndex(x => x.id === r.id);
     if (i >= 0) this.datos.rutas[i] = r; else this.datos.rutas.push(r);
     if (this.cfg) this.datos.pend.push({accion: 'ruta', dato: r}); this.guardar(); indexar(); this.sincronizar();
   },
-  borrarTodo() { this.datos = {visitas: [], locales: [], pend: [], guiones: this.datos.guiones, rutas: []}; this.guardar(); indexar(); },
+  borrarTodo() { this.datos = {visitas: [], locales: [], pend: [], guiones: this.datos.guiones, rutas: [], horas: []}; this.guardar(); indexar(); },
 
   async llamar(cuerpo, cfg) {
     cfg = cfg || this.cfg;
@@ -106,6 +130,7 @@ const Store = {
       this.datos.pend.filter(p => p.accion === 'ruta').forEach(p => r[p.dato.id] = p.dato);
       this.datos.rutas = Object.values(r);
     }
+    if (j.horas) this.datos.horas = une(j.horas, this.datos.horas, 'hora'); // registro de horas de todo el grupo
     if (j.guiones) { this.datos.guiones = j.guiones; cargarGuiones(); } // lo editado en la pestaña "Guiones" manda
     if (j.google) GINFO = j.google; // si la hoja tiene clave de Google y cuántas consultas quedan este mes
     this.guardar(); indexar();
@@ -118,7 +143,7 @@ const Store = {
     this.cfg = {url, clave}; this.guardarCfg();
     await this.enviarGuiones();
     // lo registrado en modo prueba también sube a la hoja
-    this.datos.pend = this.datos.locales.map(l => ({accion: 'local', dato: l})).concat(this.datos.visitas.map(v => ({accion: 'visita', dato: v})), (this.datos.rutas || []).map(r => ({accion: 'ruta', dato: r})));
+    this.datos.pend = this.datos.locales.map(l => ({accion: 'local', dato: l})).concat(this.datos.visitas.map(v => ({accion: 'visita', dato: v})), (this.datos.rutas || []).map(r => ({accion: 'ruta', dato: r})), (this.datos.horas || []).map(h => ({accion: 'hora', dato: h})));
     this.guardar();
     await this.sincronizar(); if (!this.error) await this.bajar();
   },
@@ -263,6 +288,8 @@ function pedirGoogle() {
    Lo que trae Google vive solo en GCERCA mientras la app está abierta (sus condiciones no permiten guardarlo).
    Para hacer el sondeo de uno que no está en la lista, se agrega a mano: el nombre lo escribes tú, como lo ves
    en el letrero, y lo único de Google que se guarda es su identificador (permitido). */
+// el botón solo aparece si la hoja está conectada y tiene clave de Google (si no, no haría nada)
+const googleOk = () => !!Store.cfg && !(GINFO && GINFO.activo === false);
 let GCERCA = null;   // {lugares, pos, cuando}
 let GMATCH = {};     // id de local de la lista -> lugar de Google (para mostrar reseñas en vivo y filtrar)
 const POCAS = {todas: ['Todas', Infinity], p50: ['Menos de 50 reseñas', 50], p20: ['Menos de 20', 20], p0: ['Sin reseñas', 1]};
@@ -387,7 +414,7 @@ let RUTA_DE = {};
 const idsRuta = r => String(r.locales || '').split(' ').filter(Boolean);
 
 const S = {tab: 'hoy', localId: null, paso: null, agregando: false, diag: false, b: {}, fam: 'todas', q: '', pos: null, limite: 40, borrar: false, gf: 'comida', gs: 'pocas',
-  editYo: false, rutaId: null, ver: 'grupo', rN: 20, rFam: 'todas',
+  editYo: false, rutaId: null, ver: 'grupo', rN: 0, rFam: 'todas', rFoco: true,
   google: false, gBuscando: false, gFam: 'todas', gRadio: 500, gPocas: 'todas', gOrden: 'cerca', lPocas: 'todas'};
 
 /* ---------- campos de formulario: todo lo que se escribe queda en S.b ---------- */
@@ -427,6 +454,9 @@ function vHoy() {
   return `<div><p class="fecha">${new Date().toLocaleDateString('es-CL', {weekday: 'long', day: 'numeric', month: 'long'})}</p><h1>Hoy</h1></div>
   <div class="row between nowrap"><span class="sub">${esc(YO.nombre)}${YO.equipo ? ' · ' + esc(YO.equipo) : ''}</span><button class="btn small ghost" data-yo="1">Cambiar</button></div>
   <p class="sub">Lo que no puede quedar sin hacer antes de tocar puertas nuevas.</p>
+  ${(() => { const s = total(minutosDe(YO.nombre, lunesDe(hoy()))), d = total(minutosDe(YO.nombre, hoy(), hoy()));
+    return `<button class="item" data-tab="plan"><div class="row between"><strong>Tus horas</strong><span class="sub">${h1(d)} de ${META_DIA} h hoy</span></div>
+      <div class="track"><div class="fill" style="width:${Math.min(100, s / (META_SEMANA * 60) * 100)}%"></div></div><div class="sub">${h1(s)} de ${META_SEMANA} h esta semana · toca para ver tu plan</div></button>`; })()}
   ${misRutas.length ? misRutas.map(r => rutaItem(r)).join('') : ''}
   <div class="stats"><div class="stat"><b>${deHoy.length}</b><span>visitas registradas hoy</span></div><div class="stat"><b>${deHoy.filter(v => v.resultado === 'vendido').length}</b><span>ventas hoy</span></div></div>
   <div class="label">Volver hoy</div>${pend.map(fila).join('') || '<p class="sub">Nadie agendado para hoy.</p>'}
@@ -460,7 +490,7 @@ function listaHTML() {
 function vLocales() {
   return `<h1>Locales</h1>
   <div class="card zona"><div class="row between nowrap"><span><span class="label">Zona</span><br><strong>${esc(ZONA)}</strong></span><button class="btn small" data-zonas="1">Cambiar</button></div></div>
-  <div class="row"><button class="btn small ${S.pos ? '' : 'primary'}" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button><button class="btn small" data-google-cerca="1">Buscar en Google cerca</button><button class="btn small ghost" data-agregar="1">Agregar uno que falta</button></div>
+  <div class="row"><button class="btn small ${S.pos ? '' : 'primary'}" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button>${googleOk() ? '<button class="btn small" data-google-cerca="1">Buscar en Google cerca</button>' : ''}<button class="btn small ghost" data-agregar="1">Agregar uno que falta</button></div>
   <input id="buscar" type="search" placeholder="Buscar por nombre o calle" value="${esc(S.q)}" aria-label="Buscar por nombre o calle">
   <div class="opts"><button class="opt" aria-pressed="${S.fam === 'todas'}" data-fam="todas">Todas</button>${Object.entries(FAM).map(([k, t]) => `<button class="opt" aria-pressed="${S.fam === k}" data-fam="${k}">${t}</button>`).join('')}</div>
   <div class="opts">${Object.entries(POCAS).map(([k, [t]]) => `<button class="opt" aria-pressed="${S.lPocas === k}" data-lpocas="${k}">${t}</button>`).join('')}</div>
@@ -646,6 +676,9 @@ function vDiag(l) {
    quién tiene qué y nadie toca la misma puerta dos veces. */
 // Cadenas: no deciden en el local, así que no entran a las rutas (misma lista que CADENAS en Codigo.gs)
 const CADENAS = /starbucks|juan valdez|dunkin|tim hortons|krispy|mcdonald|burger king|kfc|subway|domin[oó]|papa john|pizza hut|telepizza|little caesar|wendy|doggis|tarragona|castaño|cruz verde|salcobrand|ahumada|oxxo|ok market|spacio 1|pronto|unimarc|lider|jumbo|santa isabel|tottus/i;
+// minutos por visita: lo medido con el cronómetro (5+ visitas) o, si no, el estimado del pronóstico
+const minVisita = () => minPorVisitaReal() || ((1 - SUP.interes / 100) * SUP.minNo + SUP.interes / 100 * SUP.minInteres);
+const localesDia = () => Math.max(5, Math.round(ACT.venta[2] / DIAS * 60 / minVisita())); // venta de un día: 14 h / 5 días
 function progreso(r) { const ids = idsRuta(r); return [ids.filter(id => IDX[id] && IDX[id].ult).length, ids.length]; }
 function rutaItem(r) {
   const [h, n] = progreso(r);
@@ -654,13 +687,14 @@ function rutaItem(r) {
 }
 function armarRuta() {
   if (!YO.equipo) { toast('Primero escribe tu pareja o equipo en Hoy.'); return ir('hoy'); }
-  const cand = TODOS.filter(x => x.fam !== 'novisitar' && !CADENAS.test(x.n) && (S.rFam === 'todas' || x.fam === S.rFam) && x.lat != null && !(IDX[x.id] && IDX[x.id].ult) && !RUTA_DE[x.id]);
+  const foco = S.rFoco && S.rFam === 'todas' ? rubrosFoco() : null, N = S.rN || localesDia();
+  const cand = TODOS.filter(x => x.fam !== 'novisitar' && !CADENAS.test(x.n) && (S.rFam === 'todas' ? (!foco || foco.includes(x.fam)) : x.fam === S.rFam) && x.lat != null && !(IDX[x.id] && IDX[x.id].ult) && !RUTA_DE[x.id]);
   if (!cand.length) return toast('No quedan locales libres en esta zona con ese filtro.');
   let aqui = S.pos;
   if (!aqui) { const n = cand.length; aqui = {lat: cand.reduce((a, x) => a + x.lat, 0) / n, lon: cand.reduce((a, x) => a + x.lon, 0) / n}; }
   const elegidos = [], libres = cand.slice();
   // primero el más cercano al punto de partida; después, siempre el más cercano al último (como se camina)
-  while (elegidos.length < S.rN && libres.length) {
+  while (elegidos.length < N && libres.length) {
     let k = 0, d = Infinity; libres.forEach((x, i) => { const m = metros(aqui, x); if (m < d) { d = m; k = i; } });
     aqui = libres.splice(k, 1)[0]; elegidos.push(aqui);
   }
@@ -677,11 +711,13 @@ function vRutas() {
   return `<h1>Rutas</h1><p class="sub">Cada pareja o integrante tiene su lista de locales para el día, en orden para ir caminando. Nadie recibe un local que ya está en la ruta de otro.</p>
   <div class="label">Tus rutas${YO.equipo ? ' · ' + esc(YO.equipo) : ''}</div>${mias.map(rutaItem).join('') || '<p class="sub">Todavía no tienes una ruta abierta.</p>'}
   <div class="card"><h2>Armar una ruta nueva</h2><p class="sub">Zona: <b>${esc(ZONA)}</b> (se cambia en Locales). ${S.pos ? 'Parte desde tu ubicación.' : 'Parte desde el centro de la zona; para partir desde donde estás, toca "Usar mi ubicación".'}</p>
-    <div class="row"><label class="f">Cuántos locales<select id="r-n">${[10, 15, 20, 30, 40].map(n => `<option ${n === S.rN ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="row"><label class="f">Cuántos locales<select id="r-n">${[0, 10, 15, 20, 30, 40].map(n => `<option value="${n}" ${n === S.rN ? 'selected' : ''}>${n || 'Un día de venta (' + localesDia() + ')'}</option>`).join('')}</select></label>
     <label class="f">Rubro<select id="r-fam">${fams.map(([k, t]) => `<option value="${k}" ${k === S.rFam ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    ${rubrosFoco() ? `<label class="chk"><input type="checkbox" id="r-foco" ${S.rFoco ? 'checked' : ''}> Solo rubros con más interés: ${rubrosFoco().map(f => FAM[f]).join(', ')}</label>` : ''}
+    <p class="sub">Un día de venta son ${hm(ACT.venta[2] / DIAS * 60)} en locales (sin traslados), unos ${Math.round(minVisita())} min por local.</p>
     <div class="row"><button class="btn small" data-ubicar="1">${S.pos ? 'Actualizar mi ubicación' : 'Usar mi ubicación'}</button></div>
     <button class="btn primary block" data-armar="1">Armar ruta</button></div>
-  <div class="row"><button class="btn" data-google-cerca="1">Buscar en Google cerca</button><button class="btn" data-agregar="1">Agregar un local que no está</button></div>
+  <div class="row">${googleOk() ? '<button class="btn" data-google-cerca="1">Buscar en Google cerca</button>' : ''}<button class="btn" data-agregar="1">Agregar un local que no está</button></div>
   <div class="label">Rutas del grupo</div>${otras.map(rutaItem).join('') || '<p class="sub">Nadie más tiene rutas abiertas.</p>'}
   ${Store.cfg ? '' : '<p class="sub">Para ver las rutas del resto del grupo, conecta la hoja de Google en Resumen.</p>'}`;
 }
@@ -693,12 +729,130 @@ function vRuta(r) {
     (pend.length > 1 ? '&waypoints=' + encodeURIComponent(pend.slice(0, -1).map(l => l.lat + ',' + l.lon).join('|')) : '') : '';
   return `<button class="back" data-tab="rutas">‹ Volver a rutas</button><h1>${esc(r.nombre || r.zona)}</h1>
   <p class="sub">${esc(r.equipo)} · ${esc(r.zona)} · armada por ${esc(r.creador || '–')} el ${fechaCorta(r.fecha)} · ${h} de ${n} visitados</p>
+  <p class="sub">Tiempo en locales: <b>${hm(n * minVisita())}</b> en total; faltan unos <b>${hm((n - h) * minVisita())}</b> (sin traslados). Equivale a ${Math.round(n * minVisita() / (ACT.venta[2] / DIAS * 60) * 100)}% de un día de venta.</p>
   ${mapa ? `<a class="btn primary block" href="${mapa}" target="_blank" rel="noopener">Ver recorrido en Google Maps (próximos ${pend.length})</a>` : '<p class="sub">Ruta completa.</p>'}
   <div class="stack">${ids.map((id, k) => { const l = LOC[id]; if (!l) return ''; const i = IDX[id] || {};
     return `<button class="item con-av" data-abrir="${l.id}"><span class="av" aria-hidden="true" style="--h:${TONO[l.fam] ?? 190}">${k + 1}</span><span class="cuerpo"><span class="row between"><strong>${esc(l.n)}</strong>${i.ult ? chip(EST[i.ult.resultado]) : ''}</span>
       <span class="sub">${esc(l.tipoN)}${l.dir ? ' · ' + esc(l.dir) : ''}</span></span></button>`; }).join('')}</div>
   <button class="btn block" data-agregar="1">¿Un local que no está? Agrégalo y haz el sondeo</button>
   ${r.equipo === YO.equipo ? `<button class="btn block danger" data-cerrar-ruta="${esc(r.id)}">Cerrar ruta (libera los locales que faltan)</button>` : ''}`;
+}
+
+/* ---------- pantalla: Plan (horas, pronóstico y planes A–D) ----------
+   Cada visita suma su tiempo en el local a "Venta en terreno" (cronómetro). El resto de las actividades
+   se registra a mano en minutos. Los traslados no cuentan. La meta es 30 h por persona a la semana. */
+const lunesDe = d => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return iso(x); };
+const hm = min => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m + ' min'; };
+const h1 = min => (min / 60).toFixed(1).replace('.', ',') + ' h';
+function minutosDe(persona, desde, hasta) { // {venta, produccion, ...} en minutos, para una persona (o todos si persona es null)
+  const t = Object.fromEntries(ACTIVIDADES.map(a => [a[0], 0]));
+  const dentro = f => { const d = String(f).slice(0, 10); return d >= desde && (!hasta || d <= hasta); };
+  Store.datos.visitas.forEach(v => { if (!String(v.id).startsWith('ext-') && (!persona || v.vendedor === persona) && dentro(v.fecha)) t.venta += minutosVisita(v); });
+  (Store.datos.horas || []).forEach(h => { if ((!persona || h.vendedor === persona) && dentro(h.fecha) && t[h.actividad] != null) t[h.actividad] += +h.minutos || 0; });
+  return t;
+}
+const total = t => Object.values(t).reduce((a, b) => a + b, 0);
+// Planes por etapas (escala de elegibilidad): se parte por lo que mejor respondió en terreno y se avanza
+// cuando el plan se agota. Las comunas del grupo + Providencia son el núcleo; después, polos cerca de metro.
+const PLANES = [
+  {k: 'A', nombre: 'Núcleo validado', por: 'Las comunas con mejor recibimiento en terreno (80% o más receptivos).', semanas: 'Semanas 1 y 2',
+    puntos: [['comuna', 'Peñalolén'], ['comuna', 'Colina']]},
+  {k: 'B', nombre: 'Núcleo ampliado', por: 'La Reina y Providencia, cerca del metro (Línea 1).', semanas: 'Semanas 2 y 3',
+    puntos: [['comuna', 'La Reina'], ['metro', 'Manuel Montt', 'Providencia'], ['metro', 'Pedro de Valdivia', 'Providencia'], ['metro', 'Los Leones', 'Providencia']]},
+  {k: 'C', nombre: 'Ajustado', por: 'Las Condes solo en comercio de calle (no paseos ni sucursales, donde nadie decide) y Ñuñoa.', semanas: 'Semana 4',
+    puntos: [['metro', 'Manquehue', 'Las Condes'], ['metro', 'Los Dominicos', 'Las Condes'], ['metro', 'Ñuñoa', 'Ñuñoa'], ['metro', 'Plaza Egaña', 'Ñuñoa']]},
+  {k: 'D', nombre: 'Expansión cerca de metro', por: 'Polos comerciales lejanos para completar las horas, a pasos de una estación.', semanas: 'Semanas 5 y 6',
+    puntos: [['metro', 'Santa Lucía', 'Santiago'], ['metro', 'Patronato', 'Recoleta'], ['metro', 'San Miguel', 'San Miguel'], ['metro', 'Bellavista de La Florida', 'La Florida'], ['metro', 'Plaza de Maipú', 'Maipú'], ['metro', 'Plaza de Puente Alto', 'Puente Alto']]}
+];
+const comunasPlan = p => [...new Set(p.puntos.map(x => x[0] === 'comuna' ? x[1] : x[2]))];
+const zonaDePunto = x => x[0] === 'comuna' ? x[1] : 'Metro ' + x[1] + ' (' + x[2] + ')';
+function estadoPlan(p) { // visitas y % receptivo en las comunas del plan; "agotado" con 15+ visitas y menos de 40%
+  const cs = comunasPlan(p), V = Store.datos.visitas.filter(v => v.resultado !== 'control' && cs.includes(v.comuna));
+  const r = V.filter(v => +v.recibimiento), si = r.filter(v => +v.recibimiento >= 4).length;
+  const libres = p.puntos.reduce((a, x) => { const z = ZONAS[zonaDePunto(x)]; return z ? a + z.locales.filter(l => l.fam !== 'novisitar' && !CADENAS.test(l.n) && !(IDX[l.id] && IDX[l.id].ult) && !RUTA_DE[l.id]).length : a; }, 0);
+  const bajadas = p.puntos.filter(x => ZONAS[zonaDePunto(x)]).length;
+  return {n: V.length, pct: r.length ? Math.round(si / r.length * 100) : null, libres, bajadas, agotado: (r.length >= 15 && si / r.length < 0.4) || (bajadas === p.puntos.length && libres < 20)};
+}
+// rubros donde conviene enfocarse: 60% o más receptivos con al menos 3 visitas (si no hay datos, todos)
+function rubrosFoco() {
+  const g = {}; Store.datos.visitas.forEach(v => { const k = Object.keys(FAM).find(f => FAM[f] === v.familia); if (!k || !+v.recibimiento) return; const x = g[k] || (g[k] = [0, 0]); x[0]++; if (+v.recibimiento >= 4) x[1]++; });
+  const f = Object.keys(g).filter(k => g[k][0] >= 3 && g[k][1] / g[k][0] >= 0.6);
+  return f.length ? f : null;
+}
+function minPorVisitaReal() { // promedio medido con el cronómetro (si hay 5+ visitas cronometradas)
+  const m = Store.datos.visitas.filter(v => +v.minutos > 0 && v.resultado !== 'control').map(v => +v.minutos);
+  return m.length >= 5 ? m.reduce((a, b) => a + b, 0) / m.length : null;
+}
+function bajarMetro(est, comuna) {
+  const nombre = 'Metro ' + est + ' (' + comuna + ')';
+  S.cargandoZona = true; render(); toast('Bajando locales a 800 m de ' + est + '…');
+  // la estación se busca por nombre en OpenStreetMap, dentro del Gran Santiago
+  const caja = '(-33.75,-70.95,-33.25,-70.45)', e = est.replace(/["\\]/g, '');
+  bajarZona(nombre, '(around.e:800)', `(nwr["railway"="station"]["name"="${e}"]${caja};nwr["public_transport"="station"]["name"="${e}"]${caja};)->.e;`)
+    .then(async l => {
+      if (!l.length) return toast('No encontré locales cerca de ' + est + '.');
+      l.forEach(x => x.zona = comuna); // para el sondeo y las estadísticas cuenta la comuna, no la estación
+      await guardarZona(nombre, l); S.tab = 'locales'; S.plan = false; toast(l.length + ' locales cerca de ' + est + ' guardados.');
+    })
+    .catch(() => toast('No se pudo bajar la lista. Revisa la señal e inténtalo de nuevo.'))
+    .finally(() => { S.cargandoZona = false; render(); });
+}
+function vPlan() {
+  if (!('hAct' in S.b)) S.b = {hAct: 'produccion', hMin: '', hFecha: hoy(), hNota: ''};
+  const hoyS = hoy(), lun = lunesDe(hoyS);
+  const sem = minutosDe(YO.nombre, lun), dia = minutosDe(YO.nombre, hoyS, hoyS), tS = total(sem), tD = total(dia);
+  const pct = (a, b) => Math.min(100, Math.round(a / b * 100));
+  let h = `<h1>Plan</h1><p class="sub">Meta: <b>${META_SEMANA} h por persona a la semana</b>, unas ${META_DIA} h diarias de lunes a viernes. Los traslados no cuentan.</p>`;
+  if (!YO.nombre) return h + '<p class="sub">Primero escribe tu nombre en Hoy.</p>';
+  h += `<div class="card"><div class="row between"><h2>Tu semana</h2><span class="sub">desde el lunes ${fechaCorta(lun)}</span></div>
+    <div class="stats"><div class="stat"><b>${h1(tS)}</b><span>de ${META_SEMANA} h esta semana</span></div><div class="stat"><b>${h1(tD)}</b><span>de ${META_DIA} h hoy</span></div></div>
+    <div class="track"><div class="fill" style="width:${pct(tS, META_SEMANA * 60)}%"></div></div>
+    ${ACTIVIDADES.map(([k, n, meta]) => `<div class="bar"><div><div>${n}</div><div class="track"><div class="fill" style="width:${pct(sem[k], meta * 60)}%"></div></div></div><b>${h1(sem[k]).replace(' h', '')}/${meta}</b></div>`).join('')}
+    <p class="sub">Venta en terreno se suma sola: cada visita cuenta el tiempo desde que abres la ficha hasta que guardas.</p></div>`;
+  h += `<div class="card"><h2>Registrar tiempo</h2>
+    ${sel('hAct', 'Actividad', ACTIVIDADES.map(a => [a[0], a[1]]))}
+    <div class="opts">${[15, 30, 45, 60, 90, 120].map(m => `<button class="opt" aria-pressed="${String(S.b.hMin) === String(m)}" data-hmin="${m}">${hm(m)}</button>`).join('')}</div>
+    <div class="row">${inp('hMin', 'Minutos', 'number', 'min="1" max="600" inputmode="numeric"')}${inp('hFecha', 'Día', 'date')}</div>
+    ${inp('hNota', 'Qué hiciste (opcional)', 'text', 'placeholder="ej. 12 tarjetas armadas, diseño logo de Umara"')}
+    <button class="btn primary block" data-guardar-hora="1">Guardar tiempo</button></div>`;
+  // equipo: horas de la semana por integrante
+  const gente = [...new Set(Store.datos.visitas.filter(v => !String(v.id).startsWith('ext-')).map(v => v.vendedor).concat((Store.datos.horas || []).map(x => x.vendedor)).filter(Boolean))];
+  if (gente.length) h += `<div class="card"><h2>El grupo esta semana</h2><table><thead><tr><th>Integrante</th><th class="n">Horas</th><th class="n">% de 30 h</th></tr></thead><tbody>${gente.map(p => { const t = total(minutosDe(p, lun)); return [p, t]; }).sort((a, b) => b[1] - a[1])
+    .map(([p, t]) => `<tr><td>${esc(p)}</td><td class="n">${h1(t)}</td><td class="n">${pct(t, META_SEMANA * 60)}%</td></tr>`).join('')}</tbody></table></div>`;
+  // pronóstico
+  const real = minPorVisitaReal(), sc = [['Pesimista', 20], ['Base', SUP.conversion], ['Optimista', 50]].map(([n, c]) => [n, c, pronostico(SUP, c)]);
+  const b = pronostico(SUP, SUP.conversion), g = SUP.integrantes * SUP.semanas, cap = SUP.topeImpresion * DIAS, uSem = b.unidades * SUP.integrantes;
+  const ok = (necesita, tiene) => chip(necesita <= tiene ? ['Cabe', 'c-ok'] : ['No alcanza', 'c-bad']);
+  h += `<div class="card"><h2>Pronóstico</h2><p class="sub">Con ${ACT.venta[2]} h de venta por persona a la semana. ${real ? `Tiempo medido por visita: <b>${Math.round(real)} min</b>.` : 'Los minutos por visita son estimados hasta tener 5 visitas cronometradas.'}</p>
+    <table><thead><tr><th></th>${sc.map(x => `<th class="n">${x[0]}<br><small>${x[1]}% cierra</small></th>`).join('')}</tr></thead><tbody>
+    <tr><td>Visitas por persona/semana</td>${sc.map(x => `<td class="n">${Math.round(x[2].visitas)}</td>`).join('')}</tr>
+    <tr><td>Interesados</td>${sc.map(x => `<td class="n">${Math.round(x[2].interesados)}</td>`).join('')}</tr>
+    <tr><td>Ventas por persona/semana</td>${sc.map(x => `<td class="n">${x[2].ventas.toFixed(1).replace('.', ',')}</td>`).join('')}</tr>
+    <tr><td>Ventas del grupo (${SUP.semanas} semanas)</td>${sc.map(x => `<td class="n">${Math.round(x[2].ventas * g)}</td>`).join('')}</tr>
+    <tr><td>Ingresos del grupo</td>${sc.map(x => `<td class="n">$${Math.round(x[2].ingresos * g / 1000).toLocaleString('es-CL')} mil</td>`).join('')}</tr></tbody></table>
+    <div class="label">¿Alcanzan las horas? (escenario base, por persona)</div>
+    <div class="row between"><span>Producción y armado: ${hm(b.minProduccion)} de ${ACT.produccion[2]} h</span>${ok(b.minProduccion, ACT.produccion[2] * 60)}</div>
+    <div class="row between"><span>Personalización y chips: ${hm(b.minPersonalizacion)} de ${ACT.personalizacion[2]} h</span>${ok(b.minPersonalizacion, ACT.personalizacion[2] * 60)}</div>
+    <div class="row between"><span>Instalación y entrega: ${hm(b.minInstalacion)} de ${ACT.instalacion[2]} h</span>${ok(b.minInstalacion, ACT.instalacion[2] * 60)}</div>
+    <div class="row between"><span>Impresión del grupo: ${Math.round(uSem)} tarjetas/semana de ${cap} (tope ${SUP.topeImpresion}/día)</span>${ok(uSem, cap)}</div>
+    <p class="sub">Entrega estimada: ${SUP.demoraImpresion} días hábiles de impresión después de la venta. El grupo necesita unas <b>${Math.round(b.visitas * g).toLocaleString('es-CL')} visitas</b> en ${SUP.semanas} semanas: por eso los planes C y D.</p>
+    <details><summary>Ajustar supuestos</summary><div class="stack">
+      ${[['interes', '% interesados (sondeo: 39%)'], ['conversion', '% de interesados que compra'], ['personalizada', '% de ventas personalizadas (sondeo: 54%)'], ['precio', 'Precio promedio ($)'],
+         ['minNo', 'Min. visita sin interés'], ['minInteres', 'Min. visita con interés'], ['minSeguimiento', 'Min. seguimiento'], ['minCierre', 'Min. cierre de venta'],
+         ['unidadesVenta', 'Tarjetas por venta'], ['minArmado', 'Min. armado por tarjeta'], ['minProgramar', 'Min. programar chip'], ['minDiseno', 'Min. diseño personalizado'], ['minInstalar', 'Min. instalación'],
+         ['demoraImpresion', 'Días hábiles de impresión'], ['topeImpresion', 'Tope de la máquina (tarjetas/día)'], ['integrantes', 'Integrantes'], ['semanas', 'Semanas']]
+        .map(([k, t]) => `<label class="f">${t}<input type="number" step="any" data-sup="${k}" value="${SUP[k]}"></label>`).join('')}
+      <button class="btn small" data-sup-reset="1">Volver a los valores base</button></div></details></div>`;
+  // planes A–D
+  const est = PLANES.map(estadoPlan), activo = PLANES.findIndex((p, i) => !est[i].agotado);
+  h += `<h2>Planes por etapas</h2><p class="sub">Se parte por el plan A y se pasa al siguiente cuando se agota: 15 o más visitas con menos de 40% receptivos, o menos de 20 locales libres en sus zonas. ${rubrosFoco() ? 'Rubros foco según el sondeo: <b>' + rubrosFoco().map(f => FAM[f]).join(', ') + '</b>.' : ''}</p>`;
+  h += PLANES.map((p, i) => { const e = est[i];
+    return `<div class="card"><div class="row between"><h2>Plan ${p.k}: ${p.nombre}</h2>${i === activo ? chip(['En curso', 'c-brand']) : e.agotado ? chip(['Agotado', 'c-idle']) : chip([p.semanas, 'c-idle'])}</div>
+      <p class="sub">${p.por}</p>
+      <p class="sub">${e.n} visitas${e.pct != null ? ' · ' + e.pct + '% receptivos' : ''}${e.bajadas ? ' · ' + e.libres + ' locales libres en ' + e.bajadas + ' zona(s) bajada(s)' : ''}</p>
+      <div class="opts">${p.puntos.map(x => { const z = zonaDePunto(x), tiene = !!ZONAS[z];
+        return `<button class="opt" aria-pressed="${ZONA === z}" ${x[0] === 'comuna' ? `data-plan-comuna="${esc(x[1])}"` : `data-plan-metro="${esc(x[1])}" data-plan-comuna-metro="${esc(x[2])}"`} ${S.cargandoZona ? 'disabled' : ''}>${x[0] === 'metro' ? 'Ⓜ ' : ''}${esc(x[1])}${tiene ? ' ✓' : ''}</button>`; }).join('')}</div></div>`; }).join('');
+  return h + '<p class="sub">Toca una comuna o estación para bajar sus locales (✓ = ya está en el teléfono) y después arma la ruta en Rutas.</p>';
 }
 
 /* ---------- pantalla: Guion (para ensayar antes de salir) ---------- */
@@ -796,17 +950,18 @@ function vResumen() {
 
 /* ---------- dibujar ---------- */
 const TABS = [['hoy', 'Hoy', '<path d="M4 7h16M4 12h16M4 17h10"/>'], ['locales', 'Locales', '<path d="M12 21s-6-5.5-6-10a6 6 0 1 1 12 0c0 4.5-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>'],
-  ['rutas', 'Rutas', '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>'],['guion', 'Guion', '<path d="M5 5h14v10H9l-4 4z"/>'], ['resumen', 'Resumen', '<path d="M5 19V10M12 19V5M19 19v-7"/>']];
+  ['rutas', 'Rutas', '<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 0 0 0-6h-4a3 3 0 0 1 0-6h6"/>'], ['plan', 'Plan', '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>'],['guion', 'Guion', '<path d="M5 5h14v10H9l-4 4z"/>'], ['resumen', 'Resumen', '<path d="M5 19V10M12 19V5M19 19v-7"/>']];
 function render() {
   const l = S.localId && LOC[S.localId];
   const ruta = S.rutaId && (Store.datos.rutas || []).find(r => r.id === S.rutaId);
-  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : S.google ? vGoogle() : S.zonas ? vZonas() : ruta ? vRuta(ruta) : ({hoy: vHoy, locales: vLocales, rutas: vRutas, guion: vGuion, resumen: vResumen}[S.tab])();
+  $('#view').innerHTML = l ? (S.diag ? vDiag(l) : vFicha(l)) : S.agregando ? vAgregar() : S.google ? vGoogle() : S.zonas ? vZonas() : ruta ? vRuta(ruta) : ({hoy: vHoy, locales: vLocales, rutas: vRutas, plan: vPlan, guion: vGuion, resumen: vResumen}[S.tab])();
   $('#tabs').innerHTML = TABS.map(t => `<button data-tab="${t[0]}" ${S.tab === t[0] && !l && !S.agregando && !S.zonas && !S.google && !ruta ?'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${t[2]}</svg>${t[1]}</button>`).join('');
 }
 function ir(tab) { S.tab = tab; S.localId = null; S.paso = null; S.agregando = false; S.zonas = false; S.diag = false; S.rutaId = null; S.editYo = false; S.google = false; S.borrar = false; render(); window.scrollTo(0, 0); }
 function abrir(id) {
   const i = IDX[id] || {};
   S.localId = id; S.paso = null; S.agregando = false; S.diag = false;
+  S.t0 = Date.now(); // cronómetro: el tiempo en el local (de abrir la ficha a guardar) se registra solo
   S.b = {nota: i.nota ?? '', resenas: i.resenas ?? '', perfil: i.perfil || '', nfc: !!i.nfc, nfcNota: i.nfcNota || '', enc1: ENC1[0], enc2: ENC2[0], enc3: '', cantidad: 1, precio: '', formato: '', version: '', volverFecha: masDias(1), volverHora: '16:00', quien: '', notaTxt: '', motivo: '',
     trato: '', recibimiento: '', gente: '', precioDispuesto: '', antiguedad: i.antiguedad || '', horaTranquila: i.horaTranquila || '', rasgos: i.rasgos || ''};
   render(); window.scrollTo(0, 0);
@@ -837,7 +992,9 @@ function guardarVisita(resultado) {
     trato: sondeo ? b.trato : '', recibimiento: sondeo ? b.recibimiento : '', gente: sondeo ? b.gente : '',
     antiguedad: b.antiguedad, horaTranquila: b.horaTranquila, rasgos: b.rasgos,
     version: resultado === 'vendido' ? b.version : '',
-    precioDispuesto: sondeo ? String(b.precioDispuesto || '').replace(/\D/g, '') : '' // 2026-11-30: lo que el local pagaría
+    precioDispuesto: sondeo ? String(b.precioDispuesto || '').replace(/\D/g, '') : '', // 2026-11-30: lo que el local pagaría
+    // 2026-12-01: minutos en el local; si el cronómetro no sirve (ficha abierta mucho rato), se usa el estimado
+    minutos: (m => m >= 1 && m <= 90 ? m : TIEMPO_VISITA[resultado] || 10)(Math.round((Date.now() - (S.t0 || 0)) / 60000))
   });
   toast({vendido: 'Venta guardada. Control agendado para ' + DIAS_CONTROL + ' días más.', volver: 'Agendado. Aparecerá en Hoy ese día.', no: 'Guardado. El motivo se suma al resumen.', perfil: 'Seguimiento guardado.', control: 'Control guardado.'}[resultado]);
   if (S.rutaId) return volver(); // si venía de una ruta, sigue con el próximo local de la ruta
@@ -850,7 +1007,7 @@ const comunaDe = l => (l.zona && !/^Cerca/.test(l.zona) ? l.zona : '') || YO.com
 
 function descargarCSV() {
   const cols = ['fecha', 'local', 'familia', 'tipo', 'direccion', 'resultado', 'motivo', 'volverFecha', 'volverHora', 'quien', 'notaGoogle', 'resenas', 'perfil', 'nfc', 'cantidad', 'precio', 'formato', 'nota', 'localId', 'encuesta1', 'encuesta2', 'encuesta3', 'nfcNota',
-    'vendedor', 'equipo', 'comuna', 'trato', 'recibimiento', 'gente', 'antiguedad', 'horaTranquila', 'rasgos', 'version', 'precioDispuesto'];
+    'vendedor', 'equipo', 'comuna', 'trato', 'recibimiento', 'gente', 'antiguedad', 'horaTranquila', 'rasgos', 'version', 'precioDispuesto', 'minutos'];
   const celda = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   // ";" como separador y una marca inicial (BOM) para que Excel en español lo abra bien con tildes
   const txt = '﻿' + [cols.join(';')].concat(Store.datos.visitas.map(v => cols.map(c => celda(v[c])).join(';'))).join('\r\n');
@@ -889,6 +1046,23 @@ document.addEventListener('click', e => {
     Store.guardarRuta(Object.assign({}, r, {estado: 'cerrada'})); toast('Ruta cerrada. Los locales que faltaban quedan libres.'); return ir('rutas');
   }
   if (d.ver) { S.ver = d.ver; return render(); }
+  if (d.hmin) { S.b.hMin = d.hmin; return render(); }
+  if (d.guardarHora) {
+    if (!YO.nombre) { toast('Primero escribe tu nombre.'); return ir('hoy'); }
+    const m = Math.round(+S.b.hMin); if (!(m > 0 && m <= 600)) return toast('Escribe cuántos minutos (entre 1 y 600).');
+    Store.agregarHora({id: 'h-' + Date.now(), fecha: S.b.hFecha || hoy(), vendedor: YO.nombre, equipo: YO.equipo, actividad: S.b.hAct, minutos: String(m), nota: (S.b.hNota || '').trim()});
+    S.b = {hAct: S.b.hAct, hMin: '', hFecha: S.b.hFecha, hNota: ''}; render(); return toast(hm(m) + ' de ' + ACT[S.b.hAct][1].toLowerCase() + ' guardados.');
+  }
+  if (d.supReset) { SUP = Object.assign({}, SUPUESTOS_BASE); try { localStorage.removeItem('linkpoint-supuestos'); } catch (e) {} return render(); }
+  if (d.planMetro) {
+    const z = 'Metro ' + d.planMetro + ' (' + d.planComunaMetro + ')';
+    if (ZONAS[z]) { elegirZona(z); toast('Zona: ' + z); return ir('locales'); }
+    return bajarMetro(d.planMetro, d.planComunaMetro);
+  }
+  if (d.planComuna) {
+    if (ZONAS[d.planComuna]) { elegirZona(d.planComuna); toast('Zona: ' + d.planComuna); return ir('locales'); }
+    S.b = {comuna: d.planComuna}; return bajarComuna();
+  }
   if (d.diag !== undefined) { S.diag = !!d.diag; render(); return window.scrollTo(0, 0); }
   if (d.motivo) { S.b.motivo = d.motivo; return render(); }
   if (d.google) return pedirGoogle();
@@ -959,7 +1133,11 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { // al salir de estos campos se redibuja para actualizar la comparación y los botones
   if (S.localId && ['resenas', 'perfil', 'nota', 'nfc', 'antiguedad'].includes(e.target.dataset.f)) render();
   if (e.target.id === 'r-n') { S.rN = +e.target.value; }
-  if (e.target.id === 'r-fam') { S.rFam = e.target.value; }
+  if (e.target.id === 'r-fam') { S.rFam = e.target.value; render(); }
+  if (e.target.id === 'r-foco') { S.rFoco = e.target.checked; }
+  if (e.target.dataset.sup) { // supuestos del pronóstico: se guardan solo en este teléfono
+    const v = parseFloat(e.target.value); if (!isNaN(v) && v >= 0) { SUP[e.target.dataset.sup] = v; try { localStorage.setItem('linkpoint-supuestos', JSON.stringify(SUP)); } catch (er) {} render(); }
+  }
   if (e.target.id === 'g-fam') { S.gFam = e.target.value; }
   if (e.target.id === 'g-radio') { S.gRadio = +e.target.value; }
   if (e.target.id === 'g-f') { S.gf = e.target.value; render(); }
