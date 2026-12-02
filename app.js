@@ -203,17 +203,72 @@ async function guardarZona(nombre, locales) {
   try { await IDB.guardar(z); } catch (e) { toast('No se pudo guardar en el teléfono: se usará solo mientras la app esté abierta.'); }
   elegirZona(nombre);
 }
+/* ---------- Overture Maps: los negocios que faltan en OpenStreetMap ----------
+   OpenStreetMap trae pocos negocios chicos en Chile. Overture Maps (datos abiertos de Meta, Microsoft y
+   otros; licencias CDLA-Permissive-2.0, Apache-2.0 y CC0, que sí permiten guardarlos) trae muchos más,
+   sobre todo los que tienen página en Facebook o Instagram. Están precargados por comuna en
+   datos/overture/<comuna>.json (se regeneran con herramientas/overture/). Al bajar una comuna se juntan
+   las dos fuentes y se quita lo repetido. Overture no trae nota ni reseñas: eso se sigue anotando a mano. */
+const slugComuna = c => sinTildes(c).replace(/[^a-z0-9]+/g, '-');
+const TIPO_OVT = {restaurant: 'Restaurante', fast_food_restaurant: 'Comida rápida', coffee_shop: 'Cafetería', cafe: 'Café', bakery: 'Panadería', pizza_restaurant: 'Pizzería',
+  sushi_restaurant: 'Sushi', bar: 'Bar', pub: 'Pub', peruvian_restaurant: 'Restaurante peruano', sandwich_shop: 'Sandwichería', ice_cream_shop: 'Heladería', chinese_restaurant: 'Restaurante chino',
+  seafood_restaurant: 'Pescados y mariscos', burger_restaurant: 'Hamburguesería', chicken_restaurant: 'Pollería', italian_restaurant: 'Restaurante italiano', japanese_restaurant: 'Restaurante japonés',
+  food_truck_stand: 'Carro de comida', cupcake_shop: 'Pastelería', dessert_shop: 'Postres', candy_store: 'Dulcería', chocolatier: 'Chocolatería', delicatessen: 'Delicatessen', chilean_restaurant: 'Comida chilena',
+  mexican_restaurant: 'Comida mexicana', vegetarian_restaurant: 'Restaurante vegetariano', steakhouse: 'Parrilla', barbecue_restaurant: 'Parrilla', food_delivery_service: 'Comida a domicilio',
+  beauty_salon: 'Salón de belleza', barber: 'Barbería', spa: 'Spa', hair_salon: 'Peluquería', tattoo_and_piercing: 'Tatuajes y piercing', nail_salon: 'Salón de uñas', laser_hair_removal: 'Depilación láser',
+  personal_or_beauty_service: 'Estética', beauty_supply_store: 'Insumos de belleza', hair_supply_store: 'Insumos de peluquería', cosmetics_and_fragrance_store: 'Cosméticos y perfumes',
+  veterinarian: 'Veterinaria', animal_or_pet_service: 'Servicios para mascotas', pet_groomer: 'Peluquería canina', pet_store: 'Tienda de mascotas',
+  dental_clinic: 'Clínica dental', general_dentistry: 'Dentista', cosmetic_dentistry: 'Estética dental', orthodontics: 'Ortodoncia', doctors_office: 'Consulta médica', physical_therapy: 'Kinesiología',
+  laboratory_testing: 'Laboratorio', counseling: 'Psicología', psychology: 'Psicología', naturopathic_medicine: 'Medicina natural', vision_or_eye_care_clinic: 'Oftalmología', chiropractic: 'Quiropráctica',
+  plastic_and_reconstructive_surgery: 'Cirugía estética', eyewear_store: 'Óptica',
+  auto_parts_store: 'Repuestos', auto_dealer: 'Venta de autos', used_auto_dealer: 'Autos usados', motorcycle_dealer: 'Motos', bike_store: 'Bicicletas', bike_repair_maintenance: 'Taller de bicicletas',
+  automotive_repair: 'Taller mecánico', car_wash: 'Lavado de autos', tire_shop: 'Neumáticos',
+  grocery_store: 'Almacén', pharmacy: 'Farmacia', building_supply_store: 'Materiales de construcción', clothing_store: 'Ropa', hardware_store: 'Ferretería', furniture_store: 'Muebles',
+  liquor_store: 'Botillería', convenience_store: 'Minimarket', bookstore: 'Librería', shoe_store: 'Zapatería', flowers_and_gifts_store: 'Florería y regalos', electronics_store: 'Electrónica',
+  butcher_shop: 'Carnicería', nursery_and_gardening_store: 'Vivero', womens_clothing_store: 'Ropa de mujer', home_goods_store: 'Artículos para el hogar', mobile_phone_store: 'Celulares',
+  sporting_goods_store: 'Deportes', jewelry_store: 'Joyería', arts_crafts_and_hobby_store: 'Manualidades', fabric_store: 'Telas', produce_store: 'Verdulería', toy_store: 'Juguetería',
+  health_food_store: 'Alimentos saludables', fashion_accessories_store: 'Accesorios', mens_clothing_store: 'Ropa de hombre', computer_store: 'Computación', childrens_clothing_store: 'Ropa de niños',
+  fashion_and_apparel_store: 'Moda', musical_instrument_store: 'Instrumentos musicales', food_and_beverage_store: 'Alimentos', video_game_store: 'Videojuegos', sportswear_store: 'Ropa deportiva',
+  office_supply_store: 'Librería y oficina', costume_store: 'Disfraces', fashion_boutique: 'Boutique', lingerie_store: 'Lencería', lighting_store: 'Iluminación', fishmonger: 'Pescadería', shopping: 'Tienda',
+  printing_service: 'Imprenta', professional_service: 'Servicio profesional', party_and_event_planning: 'Eventos', advertising_agency: 'Publicidad', courier_and_delivery_service: 'Envíos',
+  attorney_or_law_firm: 'Abogados', laundromat: 'Lavandería', coworking_space: 'Cowork', notary_public: 'Notaría', it_service_and_computer_repair: 'Servicio técnico', home_service: 'Servicios del hogar',
+  rental_service: 'Arriendo', shipping_center: 'Envíos', key_and_locksmith: 'Cerrajería', music_production: 'Estudio de música', event_technology_service: 'Eventos',
+  gym: 'Gimnasio', sport_or_fitness_facility: 'Centro deportivo', martial_arts_club: 'Artes marciales', dance_studio: 'Academia de baile', yoga_studio: 'Yoga', pilates_studio: 'Pilates',
+  language_school: 'Instituto de idiomas', driving_school: 'Escuela de conductores', art_school: 'Escuela de arte', music_school: 'Escuela de música', specialty_school: 'Academia'};
+async function localesOverture(comuna) { // [] si no hay archivo para esa comuna o no hay señal
+  try {
+    const r = await fetch('datos/overture/' + slugComuna(comuna) + '.json?v=2026-11-18');
+    if (!r.ok) return [];
+    const j = await r.json();
+    return (j.locales || []).map(([id, n, lat, lon, tipo, fam, dir]) => ({id: 'ovt-' + id, n, lat: +lat, lon: +lon, dir: dir || '', tipo, tipoN: TIPO_OVT[tipo] || FAM[fam] || 'Negocio', fam, zona: comuna, fuente: 'overture'}));
+  } catch (e) { return []; }
+}
+function juntar(osm, ovt) { // agrega de Overture solo lo que OpenStreetMap no tiene (nombre parecido a menos de 60 m)
+  const celda = (lat, lon) => Math.round(lat * 1000) + ':' + Math.round(lon * 1000), grilla = {};
+  osm.forEach(l => { if (l.lat == null) return; const k = celda(l.lat, l.lon); (grilla[k] = grilla[k] || []).push(l); });
+  const nuevos = ovt.filter(o => {
+    const no = normal(o.n), la = Math.round(o.lat * 1000), lo = Math.round(o.lon * 1000);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const l of grilla[(la + a) + ':' + (lo + b)] || []) {
+      const nl = normal(l.n); if (nl && no && (nl.includes(no) || no.includes(nl)) && metros(l, o) < 60) return false;
+    }
+    return true;
+  });
+  return osm.concat(nuevos).sort((a, b) => a.n.localeCompare(b.n, 'es'));
+}
 function bajarComuna() {
   const escrito = (S.b.comuna || '').trim(); if (!escrito) return toast('Escribe la comuna.');
   // Se busca con el nombre exacto que usa OpenStreetMap ("Ñuñoa", no "nunoa")
   const nombre = (COMUNAS.find(c => sinTildes(c) === sinTildes(escrito)) || escrito).replace(/["\\]/g, '');
   S.cargandoZona = true; render();
-  bajarZona(nombre, '(area.a)', `area["ISO3166-1"="CL"]["admin_level"="2"]->.cl;rel["boundary"="administrative"]["admin_level"="8"]["name"="${nombre}"](area.cl);map_to_area->.a;`)
-    .then(async l => {
-      if (!l.length) return toast(`No encontré locales en "${nombre}". Revisa que esté bien escrita la comuna.`);
-      await guardarZona(nombre, l); S.zonas = false; S.b = {}; S.tab = 'locales'; toast(l.length + ' locales de ' + nombre + ' guardados en el teléfono.');
+  const osm = bajarZona(nombre, '(area.a)', `area["ISO3166-1"="CL"]["admin_level"="2"]->.cl;rel["boundary"="administrative"]["admin_level"="8"]["name"="${nombre}"](area.cl);map_to_area->.a;`).catch(() => null);
+  Promise.all([osm, localesOverture(nombre)])
+    .then(async ([l, ovt]) => {
+      if (!l && !ovt.length) return toast('No se pudo bajar la lista. Revisa la señal e inténtalo de nuevo en un rato.');
+      const todos = juntar(l || [], ovt);
+      if (!todos.length) return toast(`No encontré locales en "${nombre}". Revisa que esté bien escrita la comuna.`);
+      await guardarZona(nombre, todos); S.zonas = false; S.b = {}; S.tab = 'locales';
+      toast(todos.length + ' locales de ' + nombre + ' guardados' + (ovt.length ? ' (' + (todos.length - (l || []).length) + ' de Overture)' : '') + (l ? '.' : '. OpenStreetMap no respondió: inténtalo de nuevo más tarde para sumarlo.'));
     })
-    .catch(() => toast('No se pudo bajar la lista. Revisa la señal e inténtalo de nuevo en un rato.'))
     .finally(() => { S.cargandoZona = false; render(); });
 }
 function bajarCerca() {
@@ -496,7 +551,7 @@ function vLocales() {
   <div class="opts">${Object.entries(POCAS).map(([k, [t]]) => `<button class="opt" aria-pressed="${S.lPocas === k}" data-lpocas="${k}">${t}</button>`).join('')}</div>
   ${S.lPocas !== 'todas' ? '<p class="sub">Solo se filtran los locales con reseñas conocidas: las que anotaste o las que trajo "Buscar en Google cerca".</p>' : ''}
   <div id="lista" class="stack">${listaHTML()}</div>
-  <p class="sub">Lista de locales: © colaboradores de OpenStreetMap. Puede faltar alguno; agrégalo con el botón de arriba.</p>`;
+  <p class="sub">Lista de locales: © colaboradores de OpenStreetMap y Overture Maps Foundation (CDLA-Permissive-2.0). Puede faltar alguno; agrégalo con el botón de arriba.</p>`;
 }
 
 /* ---------- pantalla: elegir zona ---------- */
@@ -792,7 +847,13 @@ function bajarMetro(est, comuna) {
     .then(async l => {
       if (!l.length) return toast('No encontré locales cerca de ' + est + '.');
       l.forEach(x => x.zona = comuna); // para el sondeo y las estadísticas cuenta la comuna, no la estación
-      await guardarZona(nombre, l); S.tab = 'locales'; S.plan = false; toast(l.length + ' locales cerca de ' + est + ' guardados.');
+      // Overture: los negocios de la comuna a 800 m de la estación (su ubicación = mediana de lo que trajo OSM)
+      const med = a => a.sort((x, y) => x - y)[a.length >> 1];
+      const centro = {lat: med(l.map(x => x.lat)), lon: med(l.map(x => x.lon))};
+      const ovt = (await localesOverture(comuna)).filter(o => metros(centro, o) <= 800);
+      const todos = juntar(l, ovt);
+      await guardarZona(nombre, todos); S.tab = 'locales'; S.plan = false;
+      toast(todos.length + ' locales cerca de ' + est + ' guardados' + (ovt.length ? ' (' + (todos.length - l.length) + ' de Overture).' : '.'));
     })
     .catch(() => toast('No se pudo bajar la lista. Revisa la señal e inténtalo de nuevo.'))
     .finally(() => { S.cargandoZona = false; render(); });

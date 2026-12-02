@@ -42,6 +42,13 @@ Las 5 etapas quedaron hechas el 2026-11-30:
    (la estación se busca por nombre en OSM, `bajarMetro`). Un plan se agota con 15+ visitas y menos de 40%
    receptivos, o con menos de 20 locales libres. Rutas: "Un día de venta" (14 h / 5 días ÷ min por visita),
    filtro de rubros foco (60%+ receptivos con 3+ visitas) y tiempo estimado de la ruta.
+   **Overture Maps** (2026-12-01): OpenStreetMap trae pocos negocios chicos; Overture (datos abiertos,
+   ~92% de páginas de negocios de Meta; licencias CDLA-Permissive-2.0 / Apache-2.0 / CC0, que sí permiten
+   guardar) trae bastantes más. Precargado por comuna en `datos/overture/<slug>.json` (52 comunas de la RM,
+   47.923 negocios, 6,5 MB; ver `datos/overture/LEEME.md`). `bajarComuna` y `bajarMetro` juntan OSM +
+   Overture con `juntar()` (descarta de Overture lo que tiene nombre parecido a menos de 60 m de un local
+   OSM). Ids `ovt-<id de Overture>`. Prueba en Peñalolén: 417 locales visitables con solo OSM, 1.184 con
+   ambos. Se regenera con `herramientas/overture/` (DuckDB). Google sigue sin clave (cuesta ~$24.000).
 4. **Estadísticas**: Resumen muestra, con filtro grupo/equipo/yo, "% receptivo" (recibimiento 4 o 5) y
    promedios por familia, tipo, comuna, años, rasgos, integrante, equipo y hora, y qué se vendió. El puente
    escribe lo mismo en la pestaña "Sondeo".
