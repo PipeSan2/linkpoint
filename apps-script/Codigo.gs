@@ -328,7 +328,8 @@ function recalcular() {
   // equipo y hora. "% receptivo" = recibió el producto con 4 o 5. Es lo mismo que muestra la app en Resumen.
   const S = V.filter(function (v) { return v.resultado !== 'control'; });
   const anios = function (v) { const a = Number(v.antiguedad); return v.antiguedad === '' || isNaN(a) ? 'Sin dato' : a < 2 ? 'Menos de 2 años' : a < 5 ? '2 a 4 años' : a < 10 ? '5 a 9 años' : '10 años o más'; };
-  const bloque = function (v) { const h = Number(String(v.fecha).slice(11, 13)); return isNaN(h) ? '' : h < 12 ? 'Mañana (9 a 12)' : h < 15 ? 'Mediodía (12 a 15)' : h < 18 ? 'Tarde (15 a 18)' : 'Noche (después de las 18)'; };
+  // sin hora (ej. registros externos con solo la fecha) no se cuenta en ningún bloque
+  const bloque = function (v) { const t = String(v.fecha).slice(11, 13), h = Number(t); return !t || isNaN(h) ? '' : h < 12 ? 'Mañana (9 a 12)' : h < 15 ? 'Mediodía (12 a 15)' : h < 18 ? 'Tarde (15 a 18)' : 'Noche (después de las 18)'; };
   const GENTE = ['Vacío', 'Poca gente', 'Media', 'Lleno'];
   const filasSondeo = [['Agrupado por', 'Grupo', 'Visitas', '% receptivo', 'Recibimiento (1-5)', 'Trato (1-5)', 'Ventas', 'Gente (1 vacío - 4 lleno)', 'Pagaría (promedio $)', 'Pagaría (mediana $)', 'Respuestas de precio']];
   const mediana = function (a) { const s = a.slice().sort(function (x, y) { return x - y; }), m = Math.floor(s.length / 2); return !s.length ? '' : s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };

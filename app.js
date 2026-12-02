@@ -20,7 +20,8 @@ const ESCALA = {trato: ['Mal', 'Frío', 'Normal', 'Amable', 'Muy amable'], recib
 // El producto: dos formatos y dos versiones (definidos por el grupo el 2026-11-30)
 const FORMATOS = ['Tarjeta con soporte', 'Tarjeta sola (pequeña)'];
 const VERSIONES = ['Predeterminada (solo reseñas Google)', 'Personalizada'];
-const bloqueHora = f => { const h = +String(f).slice(11, 13); return isNaN(h) ? '' : h < 12 ? HORAS[0] : h < 15 ? HORAS[1] : h < 18 ? HORAS[2] : HORAS[3]; };
+// sin hora (ej. registros externos con solo la fecha) no se cuenta en ningún bloque
+const bloqueHora = f => { const t = String(f).slice(11, 13), h = +t; return !t || isNaN(h) ? '' : h < 12 ? HORAS[0] : h < 15 ? HORAS[1] : h < 18 ? HORAS[2] : HORAS[3]; };
 // Quién usa este teléfono: va en cada visita para saber quién registró qué. Se guarda aparte de las visitas.
 const CLAVE_YO = 'linkpoint-yo';
 let YO = (() => { try { return Object.assign({nombre: '', equipo: '', comuna: ''}, JSON.parse(localStorage.getItem(CLAVE_YO) || '{}')); } catch (e) { return {nombre: '', equipo: '', comuna: ''}; } })();
